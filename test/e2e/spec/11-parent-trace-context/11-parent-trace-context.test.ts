@@ -123,6 +123,26 @@ describe("Parent Trace Context", () => {
     expectNoBrowserErrors();
   });
 
+  it("must start fetch and XHR traces with a queued trace id prefix", async () => {
+    await loadPage("/e2e/spec/11-parent-trace-context/page.html?trace-id-prefix");
+    await expect(browser).toHaveTitle("parent trace context test");
+
+    await click("Cross Origin Fetch");
+    await click("Cross Origin XHR");
+
+    await retry(async () => {
+      for (const method of ["GET", "POST"]) {
+        const span = (await exportedHttpSpans()).find((s) => s.method === method);
+        expect(span).toBeDefined();
+        expect(span!.traceId).toMatch(/^0123456789ab[0-9a-f]{20}$/);
+        expect(span!.parentSpanId).toBeUndefined();
+        expect(await receivedTraceparent(method)).toEqual({ traceId: span!.traceId, spanId: span!.spanId });
+      }
+    });
+
+    expectNoBrowserErrors();
+  });
+
   it("must snapshot each fetch and XHR parent at start across replacement and clearing", async () => {
     await loadPage("/e2e/spec/11-parent-trace-context/page.html");
     const nextTraceId = "0af7651916cd43dd8448eb211c80319c";
