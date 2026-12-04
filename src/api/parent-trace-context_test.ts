@@ -122,6 +122,12 @@ describe("setTraceIdPrefix", () => {
     setParentTraceContext(undefined);
   });
 
+  it("accepts surrounding whitespace", () => {
+    setTraceIdPrefix(` ${PREFIX} `);
+
+    expect(startSpan("HTTP GET").traceId).toMatch(new RegExp(`^${PREFIX}[0-9a-f]{20}$`));
+  });
+
   it.each(["abcd", PREFIX, "0123456789abcdef01234567"])("starts own traces with the prefix %s", (prefix) => {
     setTraceIdPrefix(prefix);
 
@@ -154,8 +160,13 @@ describe("setTraceIdPrefix", () => {
     ["too long", "0123456789abcdef0123456789"],
     ["uppercase", "ABCD"],
     ["not hexadecimal", "wxyz"],
-    ["surrounded by whitespace", " abcd "],
-    ["the SDK's own prefix", "d04200"],
+    ["whitespace only", "  "],
+    ["the SDK's own prefix", "d042"],
+    ["the SDK's own prefix with a session", "d04200"],
+    ["the SDK's own prefix without a session", "d04201"],
+    ["the SDK's own prefix followed by other bytes", "d042ab"],
+    ["all zeros", "0000"],
+    ["all zeros at full length", "000000000000000000000000"],
     ["not a string", 1234],
   ])("ignores a prefix that is %s and keeps the current one", (_name, value) => {
     setTraceIdPrefix(PREFIX);
