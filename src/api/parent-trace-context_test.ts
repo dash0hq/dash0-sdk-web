@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { getParentTraceContext, setParentTraceContext } from "./parent-trace-context";
+import { getParentTraceContext, setParentTraceContext, setTraceIdPrefix } from "./parent-trace-context";
 import { endSpan, startSpan } from "../utils/otel/span";
 import { crc32 } from "../utils/crc32";
 
@@ -111,5 +111,56 @@ describe("setParentTraceContext", () => {
     setParentTraceContext(` ${STEP_TRACEPARENT} `);
 
     expect(getParentTraceContext()).toEqual({ traceId: STEP_TRACE_ID, spanId: STEP_SPAN_ID });
+  });
+});
+
+describe("setTraceIdPrefix", () => {
+  const PREFIX = "0123456789ab";
+
+  afterEach(() => {
+    setTraceIdPrefix(undefined);
+    setParentTraceContext(undefined);
+  });
+
+  it.each(["abcd", PREFIX, "0123456789abcdef01234567"])("starts own traces with the prefix %s", (prefix) => {
+    setTraceIdPrefix(prefix);
+
+    const span = startSpan("HTTP GET");
+
+    expect(span.traceId).toMatch(new RegExp(`^${prefix}[0-9a-f]{${32 - prefix.length}}$`));
+    expect(span.traceId).not.toBe(startSpan("HTTP GET").traceId);
+    expect(span.spanId.substring(0, 8)).toBe(crc32(span.traceId).toString(16).padStart(8, "0"));
+    expect(span.parentSpanId).toBeUndefined();
+  });
+
+  it("lets a parent take precedence over the prefix", () => {
+    setTraceIdPrefix(PREFIX);
+    setParentTraceContext(STEP_TRACEPARENT);
+
+    expect(startSpan("HTTP GET")).toMatchObject({ traceId: STEP_TRACE_ID, parentSpanId: STEP_SPAN_ID });
+  });
+
+  it.each([undefined, null])("restores own default traces when cleared with %s", (value) => {
+    setTraceIdPrefix(PREFIX);
+    setTraceIdPrefix(value);
+
+    expect(startSpan("HTTP GET").traceId.startsWith("d042")).toBe(true);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["too short", "ab"],
+    ["odd length", "abcde"],
+    ["too long", "0123456789abcdef0123456789"],
+    ["uppercase", "ABCD"],
+    ["not hexadecimal", "wxyz"],
+    ["surrounded by whitespace", " abcd "],
+    ["the SDK's own prefix", "d04200"],
+    ["not a string", 1234],
+  ])("ignores a prefix that is %s and keeps the current one", (_name, value) => {
+    setTraceIdPrefix(PREFIX);
+    setTraceIdPrefix(value as string);
+
+    expect(startSpan("HTTP GET").traceId.startsWith(PREFIX)).toBe(true);
   });
 });

@@ -329,6 +329,35 @@ callers.
 Spans in an adopted trace use that trace's id instead of one the SDK generates for the session, so backend spans under
 these requests are not linked to the browser session.
 
+#### `setTraceIdPrefix(prefix)`
+
+Makes every fetch and XHR span that starts afterwards begin a trace whose id starts with the given prefix, until the
+prefix is cleared with `undefined` or `null`. The rest of the 16-byte trace id is random. A caller can then recognize
+its traces by the prefix without passing a parent. A parent set with `setParentTraceContext` takes precedence.
+
+The prefix is 4 to 24 lowercase hexadecimal characters (2 to 12 bytes) and must not start with `d042`, which marks the
+trace ids the SDK generates for the session. An invalid value is ignored and leaves the current prefix unchanged.
+
+**Parameters:**
+
+- `prefix` (string | null | undefined): The trace id prefix, or `undefined` or `null` to clear it.
+
+**Example:**
+
+```js
+import { setTraceIdPrefix } from "@dash0/sdk-web";
+
+setTraceIdPrefix("0123456789ab");
+await fetch("/api/cart");
+setTraceIdPrefix(undefined);
+
+dash0("setTraceIdPrefix", "0123456789ab");
+```
+
+**Note:** The prefix is read when a span starts, like the parent. Trace ids with a prefix do not carry the session id,
+so backend spans under these requests are not linked to the browser session. Page views, web vitals, other log events
+and session replay keep their trace ids.
+
 ### Internal Telemetry
 
 #### `setActiveLogLevel(logLevel)`
