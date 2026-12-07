@@ -8,9 +8,10 @@ import {
   PAGE_VIEW_TYPE,
   PAGE_VIEW_TYPE_VALUES,
 } from "../../semantic-conventions";
-import { doc, NO_VALUE_FALLBACK } from "../../utils";
-import { addCommonAttributes } from "../../attributes";
+import { debug, doc, NO_VALUE_FALLBACK } from "../../utils";
+import { addCommonAttributes, scrubUrl } from "../../attributes";
 import { sendLog } from "../../transport";
+import { isUrlIgnored, matchesAny } from "../../utils/ignore-rules";
 import { PageViewMeta, vars } from "../../vars";
 import { AnyValue, KeyValue, LogRecord } from "../../types/otlp";
 
@@ -30,6 +31,13 @@ type BuildPageViewLogOptions = {
   changeState?: (typeof PAGE_VIEW_CHANGE_STATE_VALUES)[keyof typeof PAGE_VIEW_CHANGE_STATE_VALUES];
 };
 
+type PageViewListener = (url?: URL) => void;
+const pageViewListeners: PageViewListener[] = [];
+
+export function onPageView(listener: PageViewListener): void {
+  pageViewListeners.push(listener);
+}
+
 function buildAndSendPageViewLog(opts: BuildPageViewLogOptions) {
   const attributes: KeyValue[] = [];
   addAttribute(attributes, EVENT_NAME, EVENT_NAMES.PAGE_VIEW);
@@ -44,8 +52,9 @@ function buildAndSendPageViewLog(opts: BuildPageViewLogOptions) {
 
   const bodyAttributes: KeyValue[] = [];
   addAttribute(bodyAttributes, "title", opts.title ?? doc?.title ?? NO_VALUE_FALLBACK);
-  if (doc?.referrer) {
-    addAttribute(bodyAttributes, "referrer", doc.referrer);
+  // The referrer can be an ignored page, e.g. an OAuth callback that redirected to this page.
+  if (doc?.referrer && !matchesAny(vars.ignoreUrls, doc.referrer)) {
+    addAttribute(bodyAttributes, "referrer", scrubUrl(doc.referrer));
   }
 
   addAttribute(bodyAttributes, PAGE_VIEW_TYPE, opts.pageViewType);
@@ -74,7 +83,21 @@ function buildAndSendPageViewLog(opts: BuildPageViewLogOptions) {
   sendLog(log);
 }
 
+function notifyPageViewListeners(url?: URL) {
+  for (const listener of pageViewListeners) {
+    try {
+      listener(url);
+    } catch (e) {
+      debug("Page view listener failed", e);
+    }
+  }
+}
+
 export function transmitPageViewEvent(timeUnixNano: string, url?: URL, virtual?: boolean, replaced?: boolean) {
+  // Listeners run for ignored pages too, so they can stop collecting there.
+  notifyPageViewListeners(url);
+  if (url && isUrlIgnored(url.href)) return;
+
   const meta = getPageViewMeta(url);
 
   buildAndSendPageViewLog({
@@ -104,6 +127,7 @@ export type ManualPageViewOptions = {
  * matching the sendEvent semantics.
  */
 export function transmitManualPageViewEvent(opts: ManualPageViewOptions) {
+  notifyPageViewListeners(opts.url);
   buildAndSendPageViewLog({
     timeUnixNano: opts.timeUnixNano,
     url: opts.url,
