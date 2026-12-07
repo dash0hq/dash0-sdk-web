@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.37.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.36.0...0.37.0) (2026-12-07)
+
+### Features
+
+- **tracing:** fetch and XHR spans can start traces with a caller's prefix, instead of the SDK's own ([#155](https://github.com/dash0hq/dash0-sdk-web/issues/155)) ([e7fa7c5](https://github.com/dash0hq/dash0-sdk-web/commit/e7fa7c59f73d7506ebc76bdd1409cefdb9fdfd4d))
+
+### Bug Fixes
+
+- **frustration-signals:** report the clicked control's label in rage clicks ([#118](https://github.com/dash0hq/dash0-sdk-web/issues/118)) ([11e03e2](https://github.com/dash0hq/dash0-sdk-web/commit/11e03e2b60441857e69c1923b4f96e5cf9cc99ee))
+
 ## [0.36.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.35.2...0.36.0) (2026-11-23)
 
 ### Features
