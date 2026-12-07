@@ -27,6 +27,7 @@ vi.mock("../../transport", () => ({
 
 import { sendResourceSpan } from "../../transport";
 import { startResourceTimingInstrumentation, stopResourceTimingInstrumentation } from ".";
+import { setParentTraceContext, setTraceIdPrefix } from "../../api/parent-trace-context";
 
 /**
  * jsdom ships a `PerformanceObserver`, but it never emits resource entries -- the same reason the
@@ -167,6 +168,33 @@ describe("resource timing instrumentation", () => {
     const expectedStart = Math.round((100 + getTimeOrigin()) * 1000000);
     expect(span.startTimeUnixNano).toBe(String(expectedStart));
     expect(durationNanos(span)).toBeCloseTo(50 * 1000000, -3);
+  });
+
+  describe("with a trace id prefix", () => {
+    afterEach(() => {
+      setTraceIdPrefix(undefined);
+      setParentTraceContext(undefined);
+    });
+
+    it("starts asset traces with the prefix", () => {
+      setTraceIdPrefix("0123456789ab");
+      startResourceTimingInstrumentation();
+      observerInstance().emit([entry()]);
+
+      expect(emitted()[0]!.traceId).toMatch(/^0123456789ab[0-9a-f]{20}$/);
+    });
+
+    it("lets a parent take precedence over the prefix", () => {
+      setTraceIdPrefix("0123456789ab");
+      setParentTraceContext("00-4bf92f3577b34da6a3ce929d0e0e4736-1122334455667788-01");
+      startResourceTimingInstrumentation();
+      observerInstance().emit([entry()]);
+
+      expect(emitted()[0]).toMatchObject({
+        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+        parentSpanId: "1122334455667788",
+      });
+    });
   });
 
   it("records the network phases as span events", () => {

@@ -9,7 +9,7 @@ import { addSignalAttribute, removeSignalAttribute } from "../api/attributes";
 import { sendEvent } from "../api/events";
 import { setActiveLogLevel } from "../api/log-level";
 import { startView } from "../api/start-view";
-import { setParentTraceContext } from "../api/parent-trace-context";
+import { setParentTraceContext, setTraceIdPrefix } from "../api/parent-trace-context";
 import { startSessionRecording, stopSessionRecording } from "../api/session-recording";
 
 /**
@@ -29,6 +29,7 @@ const scriptApis = {
   startSessionRecording,
   stopSessionRecording,
   setParentTraceContext,
+  setTraceIdPrefix,
 } as const;
 
 type GlobalObject = {

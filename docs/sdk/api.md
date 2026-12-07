@@ -291,7 +291,8 @@ dash0("stopSessionRecording");
 
 #### `setParentTraceContext(traceparent)`
 
-Makes every fetch and XHR span that starts afterwards join an outside trace. Each span takes the trace id of the given
+Makes every fetch and XHR span that starts afterwards join an outside trace, and every static asset span when
+`@dash0/resource-timing` is enabled. Each span takes the trace id of the given
 W3C `traceparent` and uses its span id as parent, until the context is cleared with `undefined` or `null`. The request's
 own `traceparent` header then names the browser span, so backend spans join the same trace, when a configured propagator
 matches the request URL. This API does not enable header propagation or override sampling and URL ignore rules. It can
@@ -328,6 +329,38 @@ callers.
 
 Spans in an adopted trace use that trace's id instead of one the SDK generates for the session, so backend spans under
 these requests are not linked to the browser session.
+
+#### `setTraceIdPrefix(prefix)`
+
+Makes every fetch and XHR span that starts afterwards begin a trace whose id starts with the given prefix, and every
+static asset span when `@dash0/resource-timing` is enabled, until the prefix is cleared with `undefined` or `null`. The
+rest of the 16-byte trace id is random, so a longer prefix leaves fewer random bits and makes two traces with the same
+id more likely. A caller can then recognize
+its traces by the prefix without passing a parent. A parent set with `setParentTraceContext` takes precedence.
+
+The prefix is 4 to 24 lowercase hexadecimal characters (2 to 12 bytes), must not be all zeros, and must not start with
+`d042`, which marks the trace ids the SDK generates for the session. Surrounding whitespace is accepted. An invalid
+value is ignored and leaves the current prefix unchanged.
+
+**Parameters:**
+
+- `prefix` (string | null | undefined): The trace id prefix, or `undefined` or `null` to clear it.
+
+**Example:**
+
+```js
+import { setTraceIdPrefix } from "@dash0/sdk-web";
+
+setTraceIdPrefix("0123456789ab");
+await fetch("/api/cart");
+setTraceIdPrefix(undefined);
+
+dash0("setTraceIdPrefix", "0123456789ab");
+```
+
+**Note:** The prefix is read when a span starts, like the parent. Trace ids with a prefix do not carry the session id,
+so backend spans under these requests are not linked to the browser session. Page views, web vitals, other log events
+and session replay keep their trace ids.
 
 ### Internal Telemetry
 
