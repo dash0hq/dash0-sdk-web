@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { AttributeMaskingOptions, newAttributeMasker } from "./mask-attributes";
+import { EventRedactionOptions, newEventRedactor } from "./redact-events";
 import { SessionRecordingEvent } from "../../types/session-recording";
 import { doc } from "../../utils";
 
 const DEFAULT_ATTRIBUTES = ["title", "placeholder", "alt"];
 
-describe("attribute masking", () => {
+describe("session recording event redaction", () => {
   let nodes: Map<number, Node>;
 
   afterEach(() => {
@@ -18,13 +18,14 @@ describe("attribute masking", () => {
     doc!.querySelectorAll("[data-id]").forEach((el) => nodes.set(Number(el.getAttribute("data-id")), el));
   }
 
-  function masker(options: Partial<AttributeMaskingOptions> = {}) {
-    return newAttributeMasker({
+  function masker(options: Partial<EventRedactionOptions> = {}) {
+    return newEventRedactor({
       maskAttributes: DEFAULT_ATTRIBUTES,
       maskTextClass: "dash0-mask",
+      scrubUrl: (url) => url,
       getNode: (id) => nodes.get(id) ?? null,
       ...options,
-    })!;
+    });
   }
 
   function element(id: number, tagName: string, attributes: Record<string, unknown>, childNodes: unknown[] = []) {
@@ -148,7 +149,70 @@ describe("attribute masking", () => {
     expect(link.attributes["title"]).toBe("*******");
   });
 
-  it("is disabled by an empty attribute list", () => {
-    expect(newAttributeMasker({ maskAttributes: [], maskTextSelector: "*" })).toBeUndefined();
+  it("masks no attributes for an empty attribute list", () => {
+    render(`<a data-id="1"></a>`);
+    const link = element(1, "a", { title: "Tooltip" });
+
+    masker({ maskAttributes: [], maskTextSelector: "*" })(fullSnapshot(link));
+
+    expect(link.attributes["title"]).toBe("Tooltip");
+  });
+
+  describe("url scrubbing", () => {
+    const scrubUrl = (url: string) => url.replace(/\?.*$/, "?REDACTED");
+
+    it("scrubs the page url of Meta events", () => {
+      const data = { href: "https://example.com/reset?token=abc", width: 1, height: 1 };
+
+      masker({ scrubUrl })({ type: 4, timestamp: 1, data });
+
+      expect(data.href).toBe("https://example.com/reset?REDACTED");
+    });
+
+    it("scrubs the href of links on every element, but not of other elements or in-page anchors", () => {
+      render(`<a data-id="1"></a><area data-id="2"><link data-id="3"><a data-id="4"></a>`);
+      const link = element(1, "a", { href: "https://example.com/a?token=abc", title: "Public" });
+      const area = element(2, "area", { href: "https://example.com/b?token=abc" });
+      const stylesheet = element(3, "link", { href: "https://cdn.example.com/s.css?v=1" });
+      const anchor = element(4, "a", { href: "#section?x" });
+
+      masker({ scrubUrl })(fullSnapshot({ type: 0, childNodes: [link, area, stylesheet, anchor] }));
+
+      expect(link.attributes).toEqual({ href: "https://example.com/a?REDACTED", title: "Public" });
+      expect(area.attributes["href"]).toBe("https://example.com/b?REDACTED");
+      expect(stylesheet.attributes["href"]).toBe("https://cdn.example.com/s.css?v=1");
+      expect(anchor.attributes["href"]).toBe("#section?x");
+    });
+
+    it("scrubs link hrefs in added nodes and attribute changes", () => {
+      render(`<a data-id="1"></a><a data-id="2"></a><link data-id="3">`);
+      const added = element(2, "a", { href: "https://example.com/added?token=abc" });
+      const event = mutation({
+        adds: [{ parentId: 9, nextId: null, node: added }],
+        attributes: [
+          { id: 1, attributes: { href: "https://example.com/changed?token=abc" } },
+          { id: 3, attributes: { href: "https://cdn.example.com/s.css?v=1" } },
+          { id: 99, attributes: { href: "https://example.com/unknown?token=abc" } },
+        ],
+      });
+
+      masker({ scrubUrl })(event);
+
+      expect(added.attributes["href"]).toBe("https://example.com/added?REDACTED");
+      expect((event.data as any).attributes.map((change: any) => change.attributes.href)).toEqual([
+        "https://example.com/changed?REDACTED",
+        "https://cdn.example.com/s.css?v=1",
+        "https://example.com/unknown?REDACTED",
+      ]);
+    });
+
+    it("masks a scrubbed href when href is a masked attribute", () => {
+      render(`<a data-id="1" class="dash0-mask"></a>`);
+      const link = element(1, "a", { href: "https://x.io/?t=1" });
+
+      masker({ scrubUrl, maskAttributes: ["href"] })(fullSnapshot(link));
+
+      expect(link.attributes["href"]).toBe("*".repeat("https://x.io/?REDACTED".length));
+    });
   });
 });

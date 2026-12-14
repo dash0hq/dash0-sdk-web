@@ -224,6 +224,17 @@ describe("session recording lifecycle", () => {
     expect(JSON.stringify(sendSessionRecordingChunk.mock.calls[0]![0])).not.toContain("Jane Doe");
   });
 
+  it("scrubs the page url with the url attribute scrubber", () => {
+    vars.urlAttributeScrubber = (attrs) => ({ ...attrs, "url.query": "REDACTED" });
+    mod.armSessionRecording();
+    mod.registerSessionRecorder(recorder);
+
+    const data = { href: "https://example.com/reset?token=abc", width: 1, height: 1 };
+    capturedOptions!.emit({ type: 4, timestamp: 1, data });
+
+    expect(data.href).toBe("https://example.com/reset?REDACTED");
+  });
+
   it("drops an event that could not be masked", () => {
     vars.sessionRecording = {
       ...vars.sessionRecording,

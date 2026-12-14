@@ -2,10 +2,12 @@ import { SessionRecordingEvent } from "../../types/session-recording";
 
 const RRWEB_EVENT_TYPE_FULL_SNAPSHOT = 2;
 const RRWEB_EVENT_TYPE_INCREMENTAL_SNAPSHOT = 3;
+const RRWEB_EVENT_TYPE_META = 4;
 const RRWEB_INCREMENTAL_SOURCE_MUTATION = 0;
 const RRWEB_NODE_TYPE_ELEMENT = 2;
 const ELEMENT_NODE = 1;
 const BUTTON_INPUT_TYPES = ["submit", "button"];
+const LINK_TAGS = ["a", "area"];
 
 type SerializedNode = {
   type?: number;
@@ -21,11 +23,20 @@ type MutationData = {
   adds?: { node?: SerializedNode }[];
 };
 
-export type AttributeMaskingOptions = {
+type ElementInfo = {
+  tagName: string | undefined;
+  type: unknown;
+};
+
+export type EventRedactionOptions = {
   maskAttributes: string[];
   maskTextClass?: string | RegExp;
   maskTextSelector?: string;
   maskTextFn?: (text: string, element: HTMLElement | null) => string;
+  /**
+   * Applied to the page url of Meta events and to the `href` of every `<a>` and `<area>`.
+   */
+  scrubUrl: (url: string) => string;
   /**
    * Resolves an rrweb node id to the recorded DOM node, as rrweb's `record.mirror.getNode` does.
    */
@@ -33,56 +44,70 @@ export type AttributeMaskingOptions = {
 };
 
 /**
- * Returns a function that masks, in place, the configured attributes of every element in an rrweb event whose text
- * rrweb masks. The value of `<input type="submit|button">` is masked there too, because it is the button's label.
- * Returns undefined when there is nothing to mask.
+ * Returns a function that redacts an rrweb event in place before it leaves the browser:
+ *
+ * - the page url and the `href` of links pass through `scrubUrl`, on every element;
+ * - the attributes in `maskAttributes` are masked on every element whose text rrweb masks, and so is the value of
+ *   `<input type="submit|button">`, because it is the button's label.
  */
-export function newAttributeMasker(
-  options: AttributeMaskingOptions
-): ((event: SessionRecordingEvent) => void) | undefined {
-  const names = new Set(options.maskAttributes.map((name) => name.toLowerCase()));
-  if (names.size === 0) {
-    return undefined;
-  }
+export function newEventRedactor(options: EventRedactionOptions): (event: SessionRecordingEvent) => void {
+  const maskedNames = new Set(options.maskAttributes.map((name) => name.toLowerCase()));
 
   return (event) => {
-    if (event.type === RRWEB_EVENT_TYPE_FULL_SNAPSHOT) {
-      maskTree((event.data as { node?: SerializedNode } | undefined)?.node);
+    if (event.type === RRWEB_EVENT_TYPE_META) {
+      const data = event.data as { href?: unknown } | undefined;
+      if (data && typeof data.href === "string") data.href = options.scrubUrl(data.href);
+    } else if (event.type === RRWEB_EVENT_TYPE_FULL_SNAPSHOT) {
+      redactTree((event.data as { node?: SerializedNode } | undefined)?.node);
     } else if (event.type === RRWEB_EVENT_TYPE_INCREMENTAL_SNAPSHOT) {
       const data = event.data as MutationData | undefined;
       if (data?.source !== RRWEB_INCREMENTAL_SOURCE_MUTATION) return;
-      data.adds?.forEach((add) => maskTree(add.node));
+      data.adds?.forEach((add) => redactTree(add.node));
       data.attributes?.forEach((change) => {
         if (change.id == null || !change.attributes) return;
         const element = resolveElement(change.id);
-        maskAttributes(change.id, change.attributes, isButtonInput(element?.tagName, element?.getAttribute("type")));
+        redactAttributes(change.id, change.attributes, {
+          tagName: element?.tagName,
+          type: element?.getAttribute("type"),
+        });
       });
     }
   };
 
-  function maskTree(node: SerializedNode | undefined): void {
+  function redactTree(node: SerializedNode | undefined): void {
     if (!node) return;
     if (node.type === RRWEB_NODE_TYPE_ELEMENT && node.id != null && node.attributes) {
-      maskAttributes(node.id, node.attributes, isButtonInput(node.tagName, node.attributes["type"]));
+      redactAttributes(node.id, node.attributes, { tagName: node.tagName, type: node.attributes["type"] });
     }
-    node.childNodes?.forEach(maskTree);
+    node.childNodes?.forEach(redactTree);
   }
 
-  function maskAttributes(id: number, attributes: Record<string, unknown>, isButton: boolean): void {
-    let element: Element | null | undefined;
-    let masked: boolean | undefined;
+  // `element.tagName` is undefined when the recorder cannot resolve the element. Its `href` is then scrubbed as a
+  // link's, so an unknown element fails closed.
+  function redactAttributes(id: number, attributes: Record<string, unknown>, element: ElementInfo): void {
+    const tagName = element.tagName?.toLowerCase();
+    const isLink = tagName === undefined || LINK_TAGS.includes(tagName);
+    const isButton = tagName === "input" && typeof element.type === "string" && isButtonType(element.type);
+
+    let domElement: Element | null | undefined;
+    let textMasked: boolean | undefined;
     for (const name of Object.keys(attributes)) {
-      const value = attributes[name];
+      let value = attributes[name];
       if (typeof value !== "string" || value === "") continue;
       const lowerName = name.toLowerCase();
-      if (!names.has(lowerName) && !(isButton && lowerName === "value")) continue;
 
-      if (masked === undefined) {
-        element = resolveElement(id);
-        masked = isTextMasked(element);
+      if (isLink && lowerName === "href" && !value.startsWith("#")) {
+        value = options.scrubUrl(value);
+        attributes[name] = value;
       }
-      if (masked) {
-        attributes[name] = maskValue(value, element ?? null);
+
+      if (!maskedNames.has(lowerName) && !(isButton && lowerName === "value")) continue;
+      if (textMasked === undefined) {
+        domElement = resolveElement(id);
+        textMasked = isTextMasked(domElement);
+      }
+      if (textMasked) {
+        attributes[name] = maskValue(value as string, domElement ?? null);
       }
     }
   }
@@ -123,11 +148,6 @@ function classMatchesRegex(element: Element | null, regex: RegExp): boolean {
   return false;
 }
 
-function isButtonInput(tagName: unknown, type: unknown): boolean {
-  return (
-    typeof tagName === "string" &&
-    tagName.toLowerCase() === "input" &&
-    typeof type === "string" &&
-    BUTTON_INPUT_TYPES.includes(type.toLowerCase())
-  );
+function isButtonType(type: string): boolean {
+  return BUTTON_INPUT_TYPES.includes(type.toLowerCase());
 }

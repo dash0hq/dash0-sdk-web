@@ -187,7 +187,8 @@ The SDK enumerates the env vars above under every framework prefix the bundler e
   The scrubbed `url.full` value is also used where a url is reported as plain text: the navigation timing `name`, the
   page view `referrer`, HTTP request failure messages, and the page url inside error messages and stack traces. If the
   scrubber changes or removes any other url attribute but returns `url.full` unchanged, `url.full` is rebuilt from the
-  scrubbed parts. Session replay data, including the urls it contains, does not pass this scrubber.
+  scrubbed parts. In session replays, the page url and the `href` of every `<a>` and `<area>` pass this scrubber;
+  other urls in replay data, such as image sources, do not.
   Note: basic auth credentials in urls are automatically redacted before this is invoked.
 
 #### Website Details and Attributes
@@ -613,7 +614,7 @@ browser. Page text is captured, and so are element attributes: `<input type="hid
 text, or `dash0-block` to leave it out of the recording entirely (for example `blockSelector: 'input[type=hidden]'`
 to drop hidden inputs). Set `maskTextSelector` to `"*"` to mask all text on the page. Where text is masked, the
 `title`, `placeholder` and `alt` attributes and the labels of `<input type="submit">` and `<input type="button">`
-are masked too (see `maskAttributes`).
+are masked too (see `maskAttributes`). The page url and the `href` of every link pass `urlAttributeScrubber`.
 
 - **Recorder**<br>
   key: `sessionRecording.recorder`<br>

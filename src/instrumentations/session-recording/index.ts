@@ -13,7 +13,8 @@ import { sendSessionRecordingChunk } from "../../transport";
 import { SessionRecorder, SessionRecordingEvent } from "../../types/session-recording";
 import { Chunker, newChunker, RRWEB_EVENT_TYPE_META } from "./chunker";
 import { buildSessionRecordingLog, RecordingStream } from "./log";
-import { newAttributeMasker } from "./mask-attributes";
+import { newEventRedactor } from "./redact-events";
+import { scrubUrl } from "../../attributes/url";
 
 /**
  * Global set by `dash0-session-recording.iife.js`. Read by `armSessionRecording()` and by
@@ -468,11 +469,12 @@ function start(): void {
   const s = beginRun();
   const r = recorder;
   const generation = ++recorderGeneration;
-  const maskEventAttributes = newAttributeMasker({
+  const redactEvent = newEventRedactor({
     maskAttributes: settings.maskAttributes ?? [],
     maskTextClass: settings.maskTextClass,
     maskTextSelector: settings.maskTextSelector,
     maskTextFn: settings.maskTextFn,
+    scrubUrl,
     getNode: r.mirror ? (id) => r.mirror!.getNode(id) : undefined,
   });
 
@@ -482,14 +484,12 @@ function start(): void {
       // to start may have emitted already. Only accept events while this recorder is the active one.
       emit: (event: SessionRecordingEvent) => {
         if (generation !== recorderGeneration) return;
-        if (maskEventAttributes) {
-          try {
-            maskEventAttributes(event);
-          } catch (e) {
-            // An event that could not be masked must not leave the browser unmasked.
-            warn("Failed to mask session recording attributes. Dropping the event.", e);
-            return;
-          }
+        try {
+          redactEvent(event);
+        } catch (e) {
+          // An event that could not be redacted must not leave the browser unredacted.
+          warn("Failed to redact a session recording event. Dropping it.", e);
+          return;
         }
         onRecorderEvent(event);
       },
