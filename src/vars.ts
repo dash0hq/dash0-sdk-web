@@ -293,6 +293,7 @@ export const vars: Vars = {
     samplingRate: 100,
     maskAllInputs: true,
     maskTextClass: "dash0-mask",
+    maskAttributes: ["title", "placeholder", "alt"],
     blockClass: "dash0-block",
     recordCanvas: false,
     collectFonts: false,

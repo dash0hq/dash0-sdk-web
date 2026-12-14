@@ -13,6 +13,7 @@ import { sendSessionRecordingChunk } from "../../transport";
 import { SessionRecorder, SessionRecordingEvent } from "../../types/session-recording";
 import { Chunker, newChunker, RRWEB_EVENT_TYPE_META } from "./chunker";
 import { buildSessionRecordingLog, RecordingStream } from "./log";
+import { newAttributeMasker } from "./mask-attributes";
 
 /**
  * Global set by `dash0-session-recording.iife.js`. Read by `armSessionRecording()` and by
@@ -467,13 +468,30 @@ function start(): void {
   const s = beginRun();
   const r = recorder;
   const generation = ++recorderGeneration;
+  const maskEventAttributes = newAttributeMasker({
+    maskAttributes: settings.maskAttributes ?? [],
+    maskTextClass: settings.maskTextClass,
+    maskTextSelector: settings.maskTextSelector,
+    maskTextFn: settings.maskTextFn,
+    getNode: r.mirror ? (id) => r.mirror!.getNode(id) : undefined,
+  });
 
   try {
     stopRecorder = r({
       // rrweb can still emit after its stop function ran (trailing throttle timers), and a recorder that failed
       // to start may have emitted already. Only accept events while this recorder is the active one.
       emit: (event: SessionRecordingEvent) => {
-        if (generation === recorderGeneration) onRecorderEvent(event);
+        if (generation !== recorderGeneration) return;
+        if (maskEventAttributes) {
+          try {
+            maskEventAttributes(event);
+          } catch (e) {
+            // An event that could not be masked must not leave the browser unmasked.
+            warn("Failed to mask session recording attributes. Dropping the event.", e);
+            return;
+          }
+        }
+        onRecorderEvent(event);
       },
       checkoutEveryNms: settings.checkoutEveryNms,
       maskAllInputs: settings.maskAllInputs,

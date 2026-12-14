@@ -209,6 +209,39 @@ describe("session recording lifecycle", () => {
     expect(sendSessionRecordingChunk).not.toHaveBeenCalled();
   });
 
+  it("masks attributes of masked elements before events are buffered", () => {
+    vars.sessionRecording = { ...vars.sessionRecording, maskTextSelector: "*" };
+    const link = doc!.createElement("a");
+    recorder.mirror = { getNode: (id) => (id === 7 ? link : null) };
+    mod.armSessionRecording();
+    mod.registerSessionRecorder(recorder);
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+    vi.advanceTimersByTime(5000);
+
+    expect(node.attributes.title).toBe("**** ***");
+    expect(JSON.stringify(sendSessionRecordingChunk.mock.calls[0]![0])).not.toContain("Jane Doe");
+  });
+
+  it("drops an event that could not be masked", () => {
+    vars.sessionRecording = {
+      ...vars.sessionRecording,
+      maskTextSelector: "*",
+      maskTextFn: () => {
+        throw new Error("mask failed");
+      },
+    };
+    mod.armSessionRecording();
+    mod.registerSessionRecorder(recorder);
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+    vi.advanceTimersByTime(10_000);
+
+    expect(sendSessionRecordingChunk).not.toHaveBeenCalled();
+  });
+
   it("flushes on the last chance after the batchers, so their small requests keep the keepalive budget", async () => {
     const { onLastChance, LAST_CHANCE_PRIORITY_BATCH_FLUSH } = await import("../../utils/on-last-chance");
     mod.armSessionRecording();

@@ -611,7 +611,9 @@ By default, the value of every visible input, textarea and select is replaced wi
 browser. Page text is captured, and so are element attributes: `<input type="hidden">` values, `<meta content>`,
 `data-*` attributes and `value=` set in markup are not masked. Add the class `dash0-mask` to an element to mask its
 text, or `dash0-block` to leave it out of the recording entirely (for example `blockSelector: 'input[type=hidden]'`
-to drop hidden inputs). Set `maskTextSelector` to `"*"` to mask all text on the page.
+to drop hidden inputs). Set `maskTextSelector` to `"*"` to mask all text on the page. Where text is masked, the
+`title`, `placeholder` and `alt` attributes and the labels of `<input type="submit">` and `<input type="button">`
+are masked too (see `maskAttributes`).
 
 - **Recorder**<br>
   key: `sessionRecording.recorder`<br>
@@ -649,6 +651,17 @@ to drop hidden inputs). Set `maskTextSelector` to `"*"` to mask all text on the 
   optional: `true`<br>
   default: `"dash0-mask"`<br>
   Elements with this class have their text content masked.
+- **Mask Attributes**<br>
+  key: `sessionRecording.maskAttributes`<br>
+  type: `string[]`<br>
+  optional: `true`<br>
+  default: `["title", "placeholder", "alt"]`<br>
+  Attributes whose values are masked on every element whose text is masked by `maskTextSelector` or
+  `maskTextClass`, including elements inside a masked element. With `maskTextSelector: "*"`, they are masked on
+  every element. The value of `<input type="submit">` and `<input type="button">` is masked on those elements too,
+  because it is the button's label. Values are masked with `maskTextFn` when set; otherwise each non-whitespace
+  character becomes `*`. Add attributes such as `aria-label` or `href` to mask them as well, or pass `[]` to record
+  all attributes unmasked.
 - **Block Class**<br>
   key: `sessionRecording.blockClass`<br>
   type: `string | RegExp`<br>
@@ -673,6 +686,7 @@ to drop hidden inputs). Set `maskTextSelector` to `"*"` to mask all text on the 
   optional: `true`<br>
   default: `undefined`<br>
   Custom function to mask text nodes. Receives the raw text and the parent element and returns the masked text.
+  Also masks the attributes listed in `maskAttributes`, receiving the attribute value and its element.
 - **Record Canvas**<br>
   key: `sessionRecording.recordCanvas`<br>
   type: `boolean`<br>

@@ -1,0 +1,154 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { AttributeMaskingOptions, newAttributeMasker } from "./mask-attributes";
+import { SessionRecordingEvent } from "../../types/session-recording";
+import { doc } from "../../utils";
+
+const DEFAULT_ATTRIBUTES = ["title", "placeholder", "alt"];
+
+describe("attribute masking", () => {
+  let nodes: Map<number, Node>;
+
+  afterEach(() => {
+    doc!.body.innerHTML = "";
+  });
+
+  function render(html: string): void {
+    doc!.body.innerHTML = html;
+    nodes = new Map();
+    doc!.querySelectorAll("[data-id]").forEach((el) => nodes.set(Number(el.getAttribute("data-id")), el));
+  }
+
+  function masker(options: Partial<AttributeMaskingOptions> = {}) {
+    return newAttributeMasker({
+      maskAttributes: DEFAULT_ATTRIBUTES,
+      maskTextClass: "dash0-mask",
+      getNode: (id) => nodes.get(id) ?? null,
+      ...options,
+    })!;
+  }
+
+  function element(id: number, tagName: string, attributes: Record<string, unknown>, childNodes: unknown[] = []) {
+    return { type: 2, id, tagName, attributes, childNodes };
+  }
+
+  function fullSnapshot(node: unknown): SessionRecordingEvent {
+    return { type: 2, timestamp: 1, data: { node, initialOffset: { top: 0, left: 0 } } };
+  }
+
+  function mutation(data: Record<string, unknown>): SessionRecordingEvent {
+    return { type: 3, timestamp: 1, data: { source: 0, texts: [], removes: [], adds: [], attributes: [], ...data } };
+  }
+
+  it("masks the default attributes inside a masked element in a full snapshot", () => {
+    render(`<div data-id="1" class="dash0-mask"><img data-id="2"><input data-id="3"></div><a data-id="4"></a>`);
+    const img = element(2, "img", { alt: "Jane Doe", title: "Profile photo", src: "https://example.com/a.png" });
+    const input = element(3, "input", { placeholder: "jane@example.com" });
+    const link = element(4, "a", { title: "Visible tooltip", href: "https://example.com/x" });
+    const event = fullSnapshot({
+      type: 0,
+      childNodes: [element(1, "div", { class: "dash0-mask" }, [img, input]), link],
+    });
+
+    masker()(event);
+
+    expect(img.attributes).toEqual({ alt: "**** ***", title: "******* *****", src: "https://example.com/a.png" });
+    expect(input.attributes).toEqual({ placeholder: "****************" });
+    expect(link.attributes).toEqual({ title: "Visible tooltip", href: "https://example.com/x" });
+  });
+
+  it("masks every element when maskTextSelector is *", () => {
+    render(`<a data-id="1"></a>`);
+    const link = element(1, "a", { title: "Tooltip", href: "https://example.com/x" });
+
+    masker({ maskTextSelector: "*" })(fullSnapshot(link));
+
+    expect(link.attributes).toEqual({ title: "*******", href: "https://example.com/x" });
+  });
+
+  it("matches maskTextClass given as a RegExp on ancestors", () => {
+    render(`<section class="pii-block"><span data-id="1"></span></section>`);
+    const span = element(1, "span", { title: "secret" });
+
+    masker({ maskTextClass: /^pii-/ })(fullSnapshot(span));
+
+    expect(span.attributes["title"]).toBe("******");
+  });
+
+  it("masks the label of submit and button inputs, but not of other inputs", () => {
+    render(`<form class="dash0-mask"><input data-id="1" type="submit"><input data-id="2" type="checkbox"></form>`);
+    const submit = element(1, "input", { type: "submit", value: "Pay Jane" });
+    const checkbox = element(2, "input", { type: "checkbox", value: "on" });
+
+    masker()(fullSnapshot({ type: 0, childNodes: [submit, checkbox] }));
+
+    expect(submit.attributes["value"]).toBe("*** ****");
+    expect(checkbox.attributes["value"]).toBe("on");
+  });
+
+  it("masks configured attributes and uses maskTextFn", () => {
+    render(`<a data-id="1" class="dash0-mask"></a>`);
+    const link = element(1, "a", { "aria-label": "Jane", title: "Jane", href: "https://example.com/u/jane" });
+
+    masker({ maskAttributes: ["aria-label", "HREF"], maskTextFn: (text) => `[${text.length}]` })(fullSnapshot(link));
+
+    expect(link.attributes).toEqual({ "aria-label": "[4]", title: "Jane", href: "[26]" });
+  });
+
+  it("masks attributes of added nodes and attribute changes in mutations", () => {
+    render(`<div class="dash0-mask"><span data-id="1"></span><img data-id="2"></div><p data-id="3"></p>`);
+    const added = element(2, "img", { alt: "Jane" });
+    const event = mutation({
+      adds: [{ parentId: 9, nextId: null, node: added }],
+      attributes: [
+        { id: 1, attributes: { title: "Jane", class: "x", style: { color: "red" } } },
+        { id: 3, attributes: { title: "public" } },
+        { id: 1, attributes: { title: null } },
+      ],
+    });
+
+    masker()(event);
+
+    expect(added.attributes["alt"]).toBe("****");
+    expect((event.data as any).attributes).toEqual([
+      { id: 1, attributes: { title: "****", class: "x", style: { color: "red" } } },
+      { id: 3, attributes: { title: "public" } },
+      { id: 1, attributes: { title: null } },
+    ]);
+  });
+
+  it("masks a button label changed by a mutation", () => {
+    render(`<div class="dash0-mask"><input data-id="1" type="button"></div>`);
+    const event = mutation({ attributes: [{ id: 1, attributes: { value: "Delete Jane" } }] });
+
+    masker()(event);
+
+    expect((event.data as any).attributes[0].attributes["value"]).toBe("****** ****");
+  });
+
+  it("ignores incremental snapshots that are not mutations", () => {
+    const data = { source: 2, type: 1, id: 1, x: 1, y: 1 };
+    masker()({ type: 3, timestamp: 1, data });
+    expect(data).toEqual({ source: 2, type: 1, id: 1, x: 1, y: 1 });
+  });
+
+  it("fails closed when the element cannot be resolved", () => {
+    const link = element(1, "a", { title: "Tooltip" });
+
+    masker({ getNode: undefined })(fullSnapshot(link));
+
+    expect(link.attributes["title"]).toBe("*******");
+  });
+
+  it("fails closed when maskTextSelector is invalid", () => {
+    render(`<a data-id="1"></a>`);
+    const link = element(1, "a", { title: "Tooltip" });
+
+    masker({ maskTextSelector: "[[invalid" })(fullSnapshot(link));
+
+    expect(link.attributes["title"]).toBe("*******");
+  });
+
+  it("is disabled by an empty attribute list", () => {
+    expect(newAttributeMasker({ maskAttributes: [], maskTextSelector: "*" })).toBeUndefined();
+  });
+});
