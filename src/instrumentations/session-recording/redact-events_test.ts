@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { record } from "@rrweb/record";
 import { EventRedactionOptions, newEventRedactor } from "./redact-events";
 import { SessionRecordingEvent } from "../../types/session-recording";
 import { doc } from "../../utils";
@@ -73,6 +74,55 @@ describe("session recording event redaction", () => {
     masker({ maskTextClass: /^pii-/ })(fullSnapshot(span));
 
     expect(span.attributes["title"]).toBe("******");
+  });
+
+  it("masks attributes inside a shadow root whose host is inside a masked element", () => {
+    render(`<div class="dash0-mask"><span id="host"></span></div><span id="public-host"></span>`);
+    const root = doc!.getElementById("host")!.attachShadow({ mode: "open" });
+    root.innerHTML = `<img alt="Jane">`;
+    const publicRoot = doc!.getElementById("public-host")!.attachShadow({ mode: "open" });
+    publicRoot.innerHTML = `<img alt="Logo">`;
+    nodes.set(1, root.querySelector("img")!);
+    nodes.set(2, publicRoot.querySelector("img")!);
+    const masked = element(1, "img", { alt: "Jane" });
+    const unmasked = element(2, "img", { alt: "Logo" });
+
+    masker()(fullSnapshot({ type: 0, childNodes: [masked, unmasked] }));
+
+    expect(masked.attributes["alt"]).toBe("****");
+    expect(unmasked.attributes["alt"]).toBe("Logo");
+  });
+
+  it("masks attributes inside a same-origin iframe that is inside a masked element", () => {
+    render(`<div class="dash0-mask"><iframe id="frame"></iframe></div>`);
+    const frameDoc = (doc!.getElementById("frame") as HTMLIFrameElement).contentDocument!;
+    frameDoc.body.innerHTML = `<input placeholder="jane@example.com">`;
+    nodes.set(1, frameDoc.querySelector("input")!);
+    const input = element(1, "input", { placeholder: "jane@example.com" });
+
+    masker()(fullSnapshot(input));
+
+    expect(input.attributes["placeholder"]).toBe("****************");
+  });
+
+  it("masks attributes wherever the real rrweb recorder masks text, shadow roots included", () => {
+    doc!.body.innerHTML = `<div class="dash0-mask"><span id="host"></span></div>`;
+    doc!.getElementById("host")!.attachShadow({ mode: "open" }).innerHTML = `<p title="Jane Doe">Jane Doe</p>`;
+    const events: SessionRecordingEvent[] = [];
+    const redact = masker({ getNode: (id) => record.mirror.getNode(id) });
+
+    const stop = record({
+      emit: (event) => {
+        redact(event as SessionRecordingEvent);
+        events.push(event as SessionRecordingEvent);
+      },
+      maskTextClass: "dash0-mask",
+    });
+    stop?.();
+
+    const json = JSON.stringify(events);
+    expect(json).toContain(`"title":"**** ***"`);
+    expect(json).not.toContain("Jane Doe");
   });
 
   it("masks the label of submit and button inputs, but not of other inputs", () => {

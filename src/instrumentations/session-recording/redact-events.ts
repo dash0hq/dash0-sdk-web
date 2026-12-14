@@ -6,6 +6,8 @@ const RRWEB_EVENT_TYPE_META = 4;
 const RRWEB_INCREMENTAL_SOURCE_MUTATION = 0;
 const RRWEB_NODE_TYPE_ELEMENT = 2;
 const ELEMENT_NODE = 1;
+const DOCUMENT_NODE = 9;
+const DOCUMENT_FRAGMENT_NODE = 11;
 const BUTTON_INPUT_TYPES = ["submit", "button"];
 const LINK_TAGS = ["a", "area"];
 
@@ -117,21 +119,29 @@ export function newEventRedactor(options: EventRedactionOptions): (event: Sessio
     return node?.nodeType === ELEMENT_NODE ? (node as Element) : null;
   }
 
-  // Mirrors rrweb's `needMaskingText` with `checkAncestors`, except that it fails closed: an element the recorder
-  // cannot resolve, or a selector that throws, masks the attribute.
+  // Mirrors rrweb's snapshot, which masks the text of an element when it or any ancestor matches, and passes that
+  // down into shadow roots and same-origin iframes. Fails closed: an element the recorder cannot resolve, or a
+  // selector that throws, masks the attribute.
   function isTextMasked(element: Element | null): boolean {
     if (!element) return true;
     try {
-      const { maskTextClass, maskTextSelector } = options;
-      if (typeof maskTextClass === "string") {
-        if (maskTextClass && element.closest(`.${maskTextClass}`)) return true;
-      } else if (maskTextClass && classMatchesRegex(element, maskTextClass)) {
-        return true;
+      for (let el: Element | null = element; el; el = composedParent(el)) {
+        if (masksText(el)) return true;
       }
-      return !!maskTextSelector && element.closest(maskTextSelector) != null;
+      return false;
     } catch {
       return true;
     }
+  }
+
+  function masksText(element: Element): boolean {
+    const { maskTextClass, maskTextSelector } = options;
+    if (typeof maskTextClass === "string") {
+      if (maskTextClass && element.classList.contains(maskTextClass)) return true;
+    } else if (maskTextClass && classMatchesRegex(element, maskTextClass)) {
+      return true;
+    }
+    return !!maskTextSelector && element.matches(maskTextSelector);
   }
 
   function maskValue(value: string, element: Element | null): string {
@@ -139,11 +149,17 @@ export function newEventRedactor(options: EventRedactionOptions): (event: Sessio
   }
 }
 
-function classMatchesRegex(element: Element | null, regex: RegExp): boolean {
-  for (let el = element; el; el = el.parentElement) {
-    for (let i = el.classList.length; i--; ) {
-      if (regex.test(el.classList[i]!)) return true;
-    }
+function composedParent(element: Element): Element | null {
+  if (element.parentElement) return element.parentElement;
+  const parent = element.parentNode;
+  if (parent?.nodeType === DOCUMENT_FRAGMENT_NODE) return (parent as ShadowRoot).host ?? null;
+  if (parent?.nodeType === DOCUMENT_NODE) return (parent as Document).defaultView?.frameElement ?? null;
+  return null;
+}
+
+function classMatchesRegex(element: Element, regex: RegExp): boolean {
+  for (let i = element.classList.length; i--; ) {
+    if (regex.test(element.classList[i]!)) return true;
   }
   return false;
 }

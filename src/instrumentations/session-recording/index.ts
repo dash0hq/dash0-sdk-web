@@ -1,4 +1,4 @@
-import { vars } from "../../vars";
+import { DEFAULT_MASK_ATTRIBUTES, vars } from "../../vars";
 import { sessionId } from "../../api/session";
 import { debug, doc, generateUniqueId, isSessionSampledIn, TRACE_ID_BYTES, warn, win } from "../../utils";
 import * as localStorage from "../../utils/local-storage";
@@ -469,16 +469,16 @@ function start(): void {
   const s = beginRun();
   const r = recorder;
   const generation = ++recorderGeneration;
-  const redactEvent = newEventRedactor({
-    maskAttributes: settings.maskAttributes ?? [],
-    maskTextClass: settings.maskTextClass,
-    maskTextSelector: settings.maskTextSelector,
-    maskTextFn: settings.maskTextFn,
-    scrubUrl,
-    getNode: r.mirror ? (id) => r.mirror!.getNode(id) : undefined,
-  });
 
   try {
+    const redactEvent = newEventRedactor({
+      maskAttributes: maskAttributeNames(settings.maskAttributes),
+      maskTextClass: settings.maskTextClass,
+      maskTextSelector: settings.maskTextSelector,
+      maskTextFn: settings.maskTextFn,
+      scrubUrl,
+      getNode: r.mirror ? (id) => r.mirror!.getNode(id) : undefined,
+    });
     stopRecorder = r({
       // rrweb can still emit after its stop function ran (trailing throttle timers), and a recorder that failed
       // to start may have emitted already. Only accept events while this recorder is the active one.
@@ -533,6 +533,20 @@ function start(): void {
   markShown(s.recordingId);
   debug("Session recording started", s);
   notifyRecordingState(s.recordingId);
+}
+
+/**
+ * Script-tag consumers configure the SDK without type checks. A value that is not an array falls back to the
+ * default attributes rather than turning masking off, and entries that are not strings are ignored.
+ */
+function maskAttributeNames(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((name): name is string => typeof name === "string");
+  }
+  if (value != null) {
+    warn("sessionRecording.maskAttributes must be an array of attribute names. Masking the default attributes.");
+  }
+  return DEFAULT_MASK_ATTRIBUTES;
 }
 
 /**

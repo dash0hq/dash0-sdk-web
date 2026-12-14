@@ -235,6 +235,31 @@ describe("session recording lifecycle", () => {
     expect(data.href).toBe("https://example.com/reset?REDACTED");
   });
 
+  it("masks the default attributes when maskAttributes is not an array", () => {
+    vars.sessionRecording = { ...vars.sessionRecording, maskTextSelector: "*", maskAttributes: "alt" as any };
+    mod.registerSessionRecorder(recorder);
+
+    expect(() => mod.armSessionRecording()).not.toThrow();
+    expect(mod.isSessionRecording()).toBe(true);
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+
+    expect(node.attributes.title).toBe("**** ***");
+  });
+
+  it("ignores maskAttributes entries that are not strings", () => {
+    vars.sessionRecording = { ...vars.sessionRecording, maskTextSelector: "*", maskAttributes: [null, "title"] as any };
+    mod.registerSessionRecorder(recorder);
+
+    expect(() => mod.armSessionRecording()).not.toThrow();
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+
+    expect(node.attributes.title).toBe("**** ***");
+  });
+
   it("drops an event that could not be masked", () => {
     vars.sessionRecording = {
       ...vars.sessionRecording,
