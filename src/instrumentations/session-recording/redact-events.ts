@@ -8,8 +8,14 @@ const RRWEB_NODE_TYPE_ELEMENT = 2;
 const ELEMENT_NODE = 1;
 const DOCUMENT_NODE = 9;
 const DOCUMENT_FRAGMENT_NODE = 11;
-const BUTTON_INPUT_TYPES = ["submit", "button"];
-const LINK_TAGS = ["a", "area"];
+const BUTTON_INPUT_TYPES = ["submit", "button", "reset"];
+const NO_URL_ATTRIBUTES: readonly string[] = [];
+const LINK_URL_ATTRIBUTES = ["href", "xlink:href"];
+// rrweb records the `src` of a cross-origin iframe as `rr_src`.
+const IFRAME_URL_ATTRIBUTES = ["src", "rr_src"];
+const UNKNOWN_ELEMENT_URL_ATTRIBUTES = [...LINK_URL_ATTRIBUTES, ...IFRAME_URL_ATTRIBUTES];
+const PAGE_URL_LINK_RELS = ["canonical", "alternate"];
+const PAGE_URL_META_NAME = "og:url";
 
 type SerializedNode = {
   type?: number;
@@ -27,7 +33,7 @@ type MutationData = {
 
 type ElementInfo = {
   tagName: string | undefined;
-  type: unknown;
+  getAttribute: (name: string) => unknown;
 };
 
 export type EventRedactionOptions = {
@@ -36,7 +42,8 @@ export type EventRedactionOptions = {
   maskTextSelector?: string;
   maskTextFn?: (text: string, element: HTMLElement | null) => string;
   /**
-   * Applied to the page url of Meta events and to the `href` of every `<a>` and `<area>`.
+   * Applied to the page url of Meta events, the `href` and `xlink:href` of every `<a>` and `<area>`, the `src` of
+   * every `<iframe>`, the `href` of `<link rel="canonical|alternate">` and the `content` of `<meta property="og:url">`.
    */
   scrubUrl: (url: string) => string;
   /**
@@ -48,9 +55,10 @@ export type EventRedactionOptions = {
 /**
  * Returns a function that redacts an rrweb event in place before it leaves the browser:
  *
- * - the page url and the `href` of links pass through `scrubUrl`, on every element;
+ * - the page url and the urls of links, iframes and elements that repeat the page url pass through `scrubUrl`, on
+ *   every element;
  * - the attributes in `maskAttributes` are masked on every element whose text rrweb masks, and so is the value of
- *   `<input type="submit|button">`, because it is the button's label.
+ *   `<input type="submit|button|reset">`, because it is the button's label.
  */
 export function newEventRedactor(options: EventRedactionOptions): (event: SessionRecordingEvent) => void {
   const maskedNames = new Set(options.maskAttributes.map((name) => name.toLowerCase()));
@@ -68,9 +76,10 @@ export function newEventRedactor(options: EventRedactionOptions): (event: Sessio
       data.attributes?.forEach((change) => {
         if (change.id == null || !change.attributes) return;
         const element = resolveElement(change.id);
-        redactAttributes(change.id, change.attributes, {
+        const changed = change.attributes;
+        redactAttributes(change.id, changed, {
           tagName: element?.tagName,
-          type: element?.getAttribute("type"),
+          getAttribute: (name) => (name in changed ? changed[name] : element?.getAttribute(name)),
         });
       });
     }
@@ -79,17 +88,16 @@ export function newEventRedactor(options: EventRedactionOptions): (event: Sessio
   function redactTree(node: SerializedNode | undefined): void {
     if (!node) return;
     if (node.type === RRWEB_NODE_TYPE_ELEMENT && node.id != null && node.attributes) {
-      redactAttributes(node.id, node.attributes, { tagName: node.tagName, type: node.attributes["type"] });
+      const attributes = node.attributes;
+      redactAttributes(node.id, attributes, { tagName: node.tagName, getAttribute: (name) => attributes[name] });
     }
     node.childNodes?.forEach(redactTree);
   }
 
-  // `element.tagName` is undefined when the recorder cannot resolve the element. Its `href` is then scrubbed as a
-  // link's, so an unknown element fails closed.
   function redactAttributes(id: number, attributes: Record<string, unknown>, element: ElementInfo): void {
-    const tagName = element.tagName?.toLowerCase();
-    const isLink = tagName === undefined || LINK_TAGS.includes(tagName);
-    const isButton = tagName === "input" && typeof element.type === "string" && isButtonType(element.type);
+    const urlNames = urlAttributeNames(element);
+    const type = element.getAttribute("type");
+    const isButton = element.tagName?.toLowerCase() === "input" && typeof type === "string" && isButtonType(type);
 
     let domElement: Element | null | undefined;
     let textMasked: boolean | undefined;
@@ -98,7 +106,7 @@ export function newEventRedactor(options: EventRedactionOptions): (event: Sessio
       if (typeof value !== "string" || value === "") continue;
       const lowerName = name.toLowerCase();
 
-      if (isLink && lowerName === "href" && !value.startsWith("#")) {
+      if (urlNames.includes(lowerName) && !value.startsWith("#")) {
         value = options.scrubUrl(value);
         attributes[name] = value;
       }
@@ -162,6 +170,42 @@ function classMatchesRegex(element: Element, regex: RegExp): boolean {
     if (regex.test(element.classList[i]!)) return true;
   }
   return false;
+}
+
+// `element.tagName` is undefined when the recorder cannot resolve the element. Its link and iframe urls are then
+// scrubbed, so an unknown element fails closed.
+function urlAttributeNames(element: ElementInfo): readonly string[] {
+  switch (element.tagName?.toLowerCase()) {
+    case undefined:
+      return UNKNOWN_ELEMENT_URL_ATTRIBUTES;
+    case "a":
+    case "area":
+      return LINK_URL_ATTRIBUTES;
+    case "iframe":
+      return IFRAME_URL_ATTRIBUTES;
+    case "link":
+      return hasToken(element.getAttribute("rel"), PAGE_URL_LINK_RELS) ? ["href"] : NO_URL_ATTRIBUTES;
+    case "meta":
+      return isPageUrlMeta(element) ? ["content"] : NO_URL_ATTRIBUTES;
+    default:
+      return NO_URL_ATTRIBUTES;
+  }
+}
+
+function hasToken(value: unknown, tokens: string[]): boolean {
+  return (
+    typeof value === "string" &&
+    value
+      .toLowerCase()
+      .split(/\s+/)
+      .some((token) => tokens.includes(token))
+  );
+}
+
+function isPageUrlMeta(element: ElementInfo): boolean {
+  return [element.getAttribute("property"), element.getAttribute("name")].some(
+    (value) => typeof value === "string" && value.toLowerCase() === PAGE_URL_META_NAME
+  );
 }
 
 function isButtonType(type: string): boolean {

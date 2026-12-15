@@ -125,15 +125,20 @@ describe("session recording event redaction", () => {
     expect(json).not.toContain("Jane Doe");
   });
 
-  it("masks the label of submit and button inputs, but not of other inputs", () => {
-    render(`<form class="dash0-mask"><input data-id="1" type="submit"><input data-id="2" type="checkbox"></form>`);
+  it("masks the label of submit, button and reset inputs, but not of other inputs", () => {
+    render(
+      `<form class="dash0-mask"><input data-id="1" type="submit"><input data-id="2" type="checkbox">` +
+        `<input data-id="3" type="reset"></form>`
+    );
     const submit = element(1, "input", { type: "submit", value: "Pay Jane" });
     const checkbox = element(2, "input", { type: "checkbox", value: "on" });
+    const reset = element(3, "input", { type: "RESET", value: "Clear Jane" });
 
-    masker()(fullSnapshot({ type: 0, childNodes: [submit, checkbox] }));
+    masker()(fullSnapshot({ type: 0, childNodes: [submit, checkbox, reset] }));
 
     expect(submit.attributes["value"]).toBe("*** ****");
     expect(checkbox.attributes["value"]).toBe("on");
+    expect(reset.attributes["value"]).toBe("***** ****");
   });
 
   it("masks configured attributes and uses maskTextFn", () => {
@@ -232,6 +237,94 @@ describe("session recording event redaction", () => {
       expect(area.attributes["href"]).toBe("https://example.com/b?REDACTED");
       expect(stylesheet.attributes["href"]).toBe("https://cdn.example.com/s.css?v=1");
       expect(anchor.attributes["href"]).toBe("#section?x");
+    });
+
+    it("scrubs SVG link, iframe, canonical and og:url urls, but not other links and meta tags", () => {
+      const svgLink = element(1, "a", { "xlink:href": "https://example.com/svg?token=abc" });
+      const iframe = element(2, "iframe", { src: "https://example.com/frame?token=abc" });
+      const crossOriginIframe = element(3, "iframe", { rr_src: "https://other.com/frame?token=abc" });
+      const canonical = element(4, "link", { rel: "Canonical", href: "https://example.com/page?token=abc" });
+      const alternate = element(5, "link", { rel: "alternate", hreflang: "de", href: "https://example.com/de?t=1" });
+      const icon = element(6, "link", { rel: "icon", href: "https://cdn.example.com/i.png?v=1" });
+      const ogUrl = element(7, "meta", { property: "og:url", content: "https://example.com/page?token=abc" });
+      const ogUrlByName = element(8, "meta", { name: "OG:URL", content: "https://example.com/page?token=abc" });
+      const description = element(9, "meta", { name: "description", content: "https://example.com/?a=b" });
+      const svgUse = element(10, "use", { "xlink:href": "https://example.com/sprite.svg?v=1#icon" });
+
+      masker({ scrubUrl, getNode: undefined })(
+        fullSnapshot({
+          type: 0,
+          childNodes: [
+            svgLink,
+            iframe,
+            crossOriginIframe,
+            canonical,
+            alternate,
+            icon,
+            ogUrl,
+            ogUrlByName,
+            description,
+            svgUse,
+          ],
+        })
+      );
+
+      expect(svgLink.attributes["xlink:href"]).toBe("https://example.com/svg?REDACTED");
+      expect(iframe.attributes["src"]).toBe("https://example.com/frame?REDACTED");
+      expect(crossOriginIframe.attributes["rr_src"]).toBe("https://other.com/frame?REDACTED");
+      expect(canonical.attributes["href"]).toBe("https://example.com/page?REDACTED");
+      expect(alternate.attributes["href"]).toBe("https://example.com/de?REDACTED");
+      expect(icon.attributes["href"]).toBe("https://cdn.example.com/i.png?v=1");
+      expect(ogUrl.attributes["content"]).toBe("https://example.com/page?REDACTED");
+      expect(ogUrlByName.attributes["content"]).toBe("https://example.com/page?REDACTED");
+      expect(description.attributes["content"]).toBe("https://example.com/?a=b");
+      expect(svgUse.attributes["xlink:href"]).toBe("https://example.com/sprite.svg?v=1#icon");
+    });
+
+    it("scrubs canonical and og:url changes using the element's other attributes from the page", () => {
+      render(`<link data-id="1" rel="canonical"><meta data-id="2" property="og:url"><meta data-id="3" name="x">`);
+      const event = mutation({
+        attributes: [
+          { id: 1, attributes: { href: "https://example.com/a?token=abc" } },
+          { id: 2, attributes: { content: "https://example.com/b?token=abc" } },
+          { id: 3, attributes: { content: "https://example.com/c?a=b" } },
+          { id: 3, attributes: { name: "og:url", content: "https://example.com/d?token=abc" } },
+          { id: 99, attributes: { rr_src: "https://other.com/frame?token=abc" } },
+        ],
+      });
+
+      masker({ scrubUrl })(event);
+
+      expect((event.data as any).attributes.map((change: any) => change.attributes)).toEqual([
+        { href: "https://example.com/a?REDACTED" },
+        { content: "https://example.com/b?REDACTED" },
+        { content: "https://example.com/c?a=b" },
+        { name: "og:url", content: "https://example.com/d?REDACTED" },
+        { rr_src: "https://other.com/frame?REDACTED" },
+      ]);
+    });
+
+    it("scrubs the urls the real rrweb recorder records for SVG links, iframes and canonical links", () => {
+      doc!.head.innerHTML = `<link rel="canonical" href="https://example.com/page?token=abc">`;
+      doc!.body.innerHTML =
+        `<svg><a xlink:href="https://example.com/svg?token=abc"><text>x</text></a></svg>` +
+        `<iframe src="https://other.com/frame?token=abc"></iframe>`;
+      const events: SessionRecordingEvent[] = [];
+      const redact = masker({ scrubUrl, getNode: (id) => record.mirror.getNode(id) });
+
+      const stop = record({
+        emit: (event) => {
+          redact(event as SessionRecordingEvent);
+          events.push(event as SessionRecordingEvent);
+        },
+      });
+      stop?.();
+      doc!.head.innerHTML = "";
+
+      const json = JSON.stringify(events);
+      expect(json).toContain(`"xlink:href":"https://example.com/svg?REDACTED"`);
+      expect(json).toContain(`"href":"https://example.com/page?REDACTED"`);
+      expect(json).not.toContain("token=abc");
     });
 
     it("scrubs link hrefs in added nodes and attribute changes", () => {

@@ -187,8 +187,10 @@ The SDK enumerates the env vars above under every framework prefix the bundler e
   The scrubbed `url.full` value is also used where a url is reported as plain text: the navigation timing `name`, the
   page view `referrer`, HTTP request failure messages, and the page url inside error messages and stack traces. If the
   scrubber changes or removes any other url attribute but returns `url.full` unchanged, `url.full` is rebuilt from the
-  scrubbed parts. In session replays, the page url and the `href` of every `<a>` and `<area>` pass this scrubber;
-  other urls in replay data, such as image sources, do not.
+  scrubbed parts. In session replays, these urls pass this scrubber: the page url, the `href` and `xlink:href` of
+  every `<a>` and `<area>`, the `src` of every `<iframe>`, the `href` of `<link rel="canonical">` and
+  `<link rel="alternate">`, and the `content` of `<meta property="og:url">`. Other urls in replay data do not, such
+  as image sources, `<form action>` and `<a ping>`.
   Note: basic auth credentials in urls are automatically redacted before this is invoked.
 
 #### Website Details and Attributes
@@ -613,8 +615,9 @@ browser. Page text is captured, and so are element attributes: `<input type="hid
 `data-*` attributes and `value=` set in markup are not masked. Add the class `dash0-mask` to an element to mask its
 text, or `dash0-block` to leave it out of the recording entirely (for example `blockSelector: 'input[type=hidden]'`
 to drop hidden inputs). Set `maskTextSelector` to `"*"` to mask all text on the page. Where text is masked, the
-`title`, `placeholder` and `alt` attributes and the labels of `<input type="submit">` and `<input type="button">`
-are masked too (see `maskAttributes`). The page url and the `href` of every link pass `urlAttributeScrubber`.
+`title`, `placeholder` and `alt` attributes and the labels of `<input type="submit">`, `<input type="button">` and
+`<input type="reset">` are masked too (see `maskAttributes`). The page url, link and iframe urls, and the canonical
+and `og:url` copies of the page url pass `urlAttributeScrubber`.
 
 - **Recorder**<br>
   key: `sessionRecording.recorder`<br>
@@ -659,10 +662,10 @@ are masked too (see `maskAttributes`). The page url and the `href` of every link
   default: `["title", "placeholder", "alt"]`<br>
   Attributes whose values are masked on every element whose text is masked by `maskTextSelector` or
   `maskTextClass`, including elements inside a masked element. With `maskTextSelector: "*"`, they are masked on
-  every element. The value of `<input type="submit">` and `<input type="button">` is masked on those elements too,
-  because it is the button's label. Values are masked with `maskTextFn` when set; otherwise each non-whitespace
-  character becomes `*`. Add attributes such as `aria-label` or `href` to mask them as well, or pass `[]` to record
-  all attributes unmasked.
+  every element. The value of `<input type="submit">`, `<input type="button">` and `<input type="reset">` is masked
+  on those elements too, because it is the button's label. Values are masked with `maskTextFn` when set; otherwise
+  each non-whitespace character becomes `*`. Add attributes such as `aria-label` or `href` to mask them as well, or
+  pass `[]` to record all attributes unmasked.
 - **Block Class**<br>
   key: `sessionRecording.blockClass`<br>
   type: `string | RegExp`<br>
