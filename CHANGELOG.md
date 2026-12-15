@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.38.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.37.0...0.38.0) (2026-12-15)
+
+### Features
+
+- **session-recording:** mask attributes where text is masked, and scrub urls with urlAttributeScrubber ([#156](https://github.com/dash0hq/dash0-sdk-web/issues/156)) ([63cff4b](https://github.com/dash0hq/dash0-sdk-web/commit/63cff4b7ae8efcbbea3316c82485e6c4a359f9e9))
+
 ## [0.37.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.36.0...0.37.0) (2026-12-07)
 
 ### Features
