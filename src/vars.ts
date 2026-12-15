@@ -207,7 +207,8 @@ export type Vars = {
    * avoid partially or fully dropping attributes to preserve telemetry quality.
    * Note: basic auth credentials in urls are automatically redacted before this is invoked.
    * The scrubbed `url.full` value is also used where a url is reported as plain text, e.g. the navigation timing name,
-   * the page view referrer, HTTP request failure messages and error stack traces. If the scrubber changes or removes
+   * the page view referrer, HTTP request failure messages, error stack traces, and in session replays the page url,
+   * link and iframe urls, canonical links and `og:url`. If the scrubber changes or removes
    * any other url attribute but returns `url.full` unchanged, `url.full` is rebuilt from the scrubbed parts.
    */
   urlAttributeScrubber: UrlAttributeScrubber;
@@ -263,6 +264,8 @@ export type Vars = {
   storageNamespace: string;
 };
 
+export const DEFAULT_MASK_ATTRIBUTES = ["title", "placeholder", "alt"];
+
 export const vars: Vars = {
   endpoints: [],
   resource: {
@@ -293,6 +296,7 @@ export const vars: Vars = {
     samplingRate: 100,
     maskAllInputs: true,
     maskTextClass: "dash0-mask",
+    maskAttributes: DEFAULT_MASK_ATTRIBUTES,
     blockClass: "dash0-block",
     recordCanvas: false,
     collectFonts: false,

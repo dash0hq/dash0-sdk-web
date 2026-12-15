@@ -209,6 +209,75 @@ describe("session recording lifecycle", () => {
     expect(sendSessionRecordingChunk).not.toHaveBeenCalled();
   });
 
+  it("masks attributes of masked elements before events are buffered", () => {
+    vars.sessionRecording = { ...vars.sessionRecording, maskTextSelector: "*" };
+    const link = doc!.createElement("a");
+    recorder.mirror = { getNode: (id) => (id === 7 ? link : null) };
+    mod.armSessionRecording();
+    mod.registerSessionRecorder(recorder);
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+    vi.advanceTimersByTime(5000);
+
+    expect(node.attributes.title).toBe("**** ***");
+    expect(JSON.stringify(sendSessionRecordingChunk.mock.calls[0]![0])).not.toContain("Jane Doe");
+  });
+
+  it("scrubs the page url with the url attribute scrubber", () => {
+    vars.urlAttributeScrubber = (attrs) => ({ ...attrs, "url.query": "REDACTED" });
+    mod.armSessionRecording();
+    mod.registerSessionRecorder(recorder);
+
+    const data = { href: "https://example.com/reset?token=abc", width: 1, height: 1 };
+    capturedOptions!.emit({ type: 4, timestamp: 1, data });
+
+    expect(data.href).toBe("https://example.com/reset?REDACTED");
+  });
+
+  it("masks the default attributes when maskAttributes is not an array", () => {
+    vars.sessionRecording = { ...vars.sessionRecording, maskTextSelector: "*", maskAttributes: "alt" as any };
+    mod.registerSessionRecorder(recorder);
+
+    expect(() => mod.armSessionRecording()).not.toThrow();
+    expect(mod.isSessionRecording()).toBe(true);
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+
+    expect(node.attributes.title).toBe("**** ***");
+  });
+
+  it("ignores maskAttributes entries that are not strings", () => {
+    vars.sessionRecording = { ...vars.sessionRecording, maskTextSelector: "*", maskAttributes: [null, "title"] as any };
+    mod.registerSessionRecorder(recorder);
+
+    expect(() => mod.armSessionRecording()).not.toThrow();
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+
+    expect(node.attributes.title).toBe("**** ***");
+  });
+
+  it("drops an event that could not be masked", () => {
+    vars.sessionRecording = {
+      ...vars.sessionRecording,
+      maskTextSelector: "*",
+      maskTextFn: () => {
+        throw new Error("mask failed");
+      },
+    };
+    mod.armSessionRecording();
+    mod.registerSessionRecorder(recorder);
+
+    const node = { type: 2, id: 7, tagName: "a", attributes: { title: "Jane Doe" }, childNodes: [] };
+    capturedOptions!.emit({ type: 2, timestamp: 1, data: { node } });
+    vi.advanceTimersByTime(10_000);
+
+    expect(sendSessionRecordingChunk).not.toHaveBeenCalled();
+  });
+
   it("flushes on the last chance after the batchers, so their small requests keep the keepalive budget", async () => {
     const { onLastChance, LAST_CHANCE_PRIORITY_BATCH_FLUSH } = await import("../../utils/on-last-chance");
     mod.armSessionRecording();

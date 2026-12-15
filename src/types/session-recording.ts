@@ -32,6 +32,11 @@ export type SessionRecorder = ((options: SessionRecorderOptions) => (() => void)
    * the SDK restarts the recorder whenever it needs a new snapshot.
    */
   takeFullSnapshot?: (isCheckout?: boolean) => void;
+  /**
+   * Maps rrweb node ids to the recorded DOM nodes, as rrweb's `record.mirror` does. The SDK uses it to decide which
+   * elements' attributes to mask (see `maskAttributes`). Without it, those attributes are masked on every element.
+   */
+  mirror?: { getNode: (id: number) => Node | null };
 };
 
 /**
@@ -82,6 +87,17 @@ export type SessionRecordingSettings = {
   maskTextClass?: string | RegExp;
 
   /**
+   * Attributes whose values are masked on every element whose text is masked (see `maskTextSelector` and
+   * `maskTextClass`). With `maskTextSelector: "*"`, they are masked on every element. The value of
+   * `<input type="submit">` and `<input type="button">` is masked on those elements too, because it is the button's
+   * label. Values are masked with `maskTextFn` when set, otherwise each non-whitespace character becomes `*`.
+   * Pass `[]` to record all attributes unmasked.
+   *
+   * @default ["title", "placeholder", "alt"]
+   */
+  maskAttributes?: string[];
+
+  /**
    * Elements with this class are not recorded at all. A placeholder with the same dimensions
    * is shown in the replay instead.
    *
@@ -101,6 +117,7 @@ export type SessionRecordingSettings = {
 
   /**
    * Custom function to mask text nodes. Receives the raw text and the parent element, and must return the masked text.
+   * Also masks the attributes listed in `maskAttributes`, receiving the attribute value and its element.
    */
   maskTextFn?: (text: string, element: HTMLElement | null) => string;
 
