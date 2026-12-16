@@ -218,7 +218,8 @@ dash0("reportError", "Something went wrong in user flow");
 
 #### `terminateSession()`
 
-Manually terminates the current user session.
+Manually terminates the current user session. A new session starts on the next page load, or on the next user
+activity in any open tab, whichever comes first.
 
 **Example:**
 

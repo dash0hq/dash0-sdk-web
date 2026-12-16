@@ -8,9 +8,22 @@ vi.mock("../../transport", () => ({
   sendSpan: vi.fn(),
 }));
 
-vi.mock("../../api/session", () => ({
-  sessionId: "aabbccdd11223344",
+const session = vi.hoisted(() => ({
+  id: "aabbccdd11223344",
+  listeners: [] as Array<() => void>,
 }));
+
+vi.mock("../../api/session", () => ({
+  get sessionId() {
+    return session.id;
+  },
+  onSessionChange: (listener: () => void) => session.listeners.push(listener),
+}));
+
+function changeSession(id: string): void {
+  session.id = id;
+  session.listeners.forEach((listener) => listener());
+}
 
 type Module = typeof import("./index");
 
@@ -26,6 +39,8 @@ describe("session recording lifecycle", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.useFakeTimers();
+    session.id = "aabbccdd11223344";
+    session.listeners.length = 0;
     mod = await import("./index");
     vars = (await import("../../vars")).vars;
     sendSessionRecordingChunk = (await import("../../transport")).sendSessionRecordingChunk as any;
@@ -720,6 +735,86 @@ describe("session recording lifecycle", () => {
 
       expect(recorder).toHaveBeenCalledTimes(2);
       expect(mod.isSessionRecording()).toBe(true);
+    });
+
+    describe("session change", () => {
+      it("transmits the open run in the old session and opens a new run with a snapshot in the new one", () => {
+        const takeFullSnapshot = withSnapshotOnDemand();
+        mod.armSessionRecording();
+        mod.registerSessionRecorder(recorder);
+        capturedOptions!.emit({ type: 3, timestamp: 1, data: {} });
+
+        changeSession("1122334455667788");
+
+        expect(stopFn).not.toHaveBeenCalled();
+        expect(takeFullSnapshot).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(5000);
+
+        expect(sendSessionRecordingChunk).toHaveBeenCalledTimes(2);
+        const [oldRun, newRun] = sendSessionRecordingChunk.mock.calls;
+        expect(attributeOf(oldRun!, "session.id")).toEqual({ stringValue: "aabbccdd11223344" });
+        expect(bodyOf(oldRun!).map((e) => e.timestamp)).toEqual([1]);
+        expect(attributeOf(newRun!, "session.id")).toEqual({ stringValue: "1122334455667788" });
+        expect((newRun![0] as any).traceId).toMatch(/^d042001122334455667788[0-9a-f]{10}$/);
+        expect(recordingIdOf(newRun!)).not.toBe(recordingIdOf(oldRun!));
+        expect(attributeOf(newRun!, "dash0.session_recording.seq")).toEqual({ intValue: "0" });
+        expect(bodyOf(newRun!).map((e) => e.type)).toEqual([4, 2]);
+        expect(mod.activeRecordingId()).toBe(recordingIdOf(newRun!));
+      });
+
+      it("drops what a hidden tab held and opens a new run when it returns in a new session", () => {
+        const takeFullSnapshot = withSnapshotOnDemand();
+        mod.armSessionRecording();
+        mod.registerSessionRecorder(recorder);
+        setVisibility("hidden");
+        sendSessionRecordingChunk.mockClear();
+        capturedOptions!.emit({ type: 3, timestamp: 2, data: {} });
+
+        changeSession("1122334455667788");
+        setVisibility("visible");
+        vi.advanceTimersByTime(5000);
+
+        expect(takeFullSnapshot).toHaveBeenCalledTimes(1);
+        expect(sendSessionRecordingChunk).toHaveBeenCalledTimes(1);
+        const [newRun] = sendSessionRecordingChunk.mock.calls;
+        expect(attributeOf(newRun!, "session.id")).toEqual({ stringValue: "1122334455667788" });
+        expect(bodyOf(newRun!).map((e) => e.type)).toEqual([4, 2]);
+      });
+
+      it("stops recording when the new session is not sampled", () => {
+        mod.armSessionRecording();
+        mod.registerSessionRecorder(recorder);
+
+        vars.isSessionSampled = false;
+        changeSession("1122334455667788");
+
+        expect(stopFn).toHaveBeenCalledTimes(1);
+        expect(mod.isSessionRecording()).toBe(false);
+      });
+
+      it("starts recording when the new session is sampled and the previous one was not", () => {
+        vars.isSessionSampled = false;
+        mod.armSessionRecording();
+        mod.registerSessionRecorder(recorder);
+        expect(recorder).not.toHaveBeenCalled();
+
+        vars.isSessionSampled = true;
+        changeSession("1122334455667788");
+
+        expect(recorder).toHaveBeenCalledTimes(1);
+        expect(mod.isSessionRecording()).toBe(true);
+      });
+
+      it("does not resurrect a recording the consumer stopped", () => {
+        mod.armSessionRecording();
+        mod.registerSessionRecorder(recorder);
+        mod.stopSessionRecording();
+
+        changeSession("1122334455667788");
+
+        expect(recorder).toHaveBeenCalledTimes(1);
+        expect(mod.isSessionRecording()).toBe(false);
+      });
     });
   });
 

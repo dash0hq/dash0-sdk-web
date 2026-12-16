@@ -330,16 +330,19 @@ The SDK auto-detects VCS (version control) context from the build environment an
   key: `sessionInactivityTimeoutMillis`<br>
   type: `number`<br>
   optional: `true`<br>
-  default: `10800000` (3 hours)<br>
-  The session inactivity timeout. Session inactivity is the maximum allowed time to pass between two page loads before
-  the session is considered to be expired. The maximum value is the maximum session duration of 24 hours.
+  default: `1800000` (30 minutes)<br>
+  The session inactivity timeout. Session inactivity is the maximum allowed time to pass without user activity in any
+  tab of the origin before the session is considered to be expired. User activity is a page load, input (clicks, taps,
+  key presses and mouse wheel), or showing a tab. A tab that stays open starts a new session when the user returns to
+  it after the timeout, without a page load. The maximum value is the maximum session duration of 24 hours.
 - **Session Termination Timeout**<br>
   key: `sessionTerminationTimeoutMillis`<br>
   type: `number`<br>
   optional: `true`<br>
   default: `21600000` (6 hours)<br>
   The default session termination timeout. Session termination is the maximum allowed time to pass since session start
-  before the session is considered to be expired.
+  before the session is considered to be expired. It is checked on page loads and on user activity, so a tab that
+  stays open starts a new session on the first activity after the timeout.
 - **Storage Namespace**<br>
   key: `storageNamespace`<br>
   type: `string`<br>

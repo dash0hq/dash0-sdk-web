@@ -24,7 +24,7 @@ import {
   pick,
   loc,
 } from "../utils";
-import { sessionId, trackSessions } from "./session";
+import { onSessionChange, sessionId, trackSessions } from "./session";
 import { startWebVitalsInstrumentation } from "../instrumentations/web-vitals";
 import { startErrorInstrumentation } from "../instrumentations/errors";
 import { addAttribute } from "../utils/otel";
@@ -119,7 +119,12 @@ export function init(opts: InitOptions) {
 
   if (opts.sessionSamplingRate != null) {
     const rate = Math.max(0, Math.min(100, opts.sessionSamplingRate));
-    vars.isSessionSampled = sessionId != null ? isSessionSampledIn(sessionId, rate) : rate > 0;
+    const applySessionSampling = () => {
+      vars.isSessionSampled = sessionId != null ? isSessionSampledIn(sessionId, rate) : rate > 0;
+    };
+    applySessionSampling();
+    // Registered before any instrumentation subscribes, so they read the new session's sampling decision.
+    onSessionChange(applySessionSampling);
   }
 
   if (!vars.isSessionSampled) {

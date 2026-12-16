@@ -1,5 +1,5 @@
 import { DEFAULT_MASK_ATTRIBUTES, vars } from "../../vars";
-import { sessionId } from "../../api/session";
+import { onSessionChange, sessionId } from "../../api/session";
 import { debug, doc, generateUniqueId, isSessionSampledIn, TRACE_ID_BYTES, warn, win } from "../../utils";
 import * as localStorage from "../../utils/local-storage";
 import { storageKey } from "../../utils/storage-key";
@@ -56,6 +56,7 @@ let stream: RecordingStream | undefined;
 let hiddenEvents: HiddenEvents | undefined;
 let lastChanceRegistered = false;
 let visibilityRegistered = false;
+let sessionChangeRegistered = false;
 // Set by the public `stopSessionRecording()`, so a visibility change does not resurrect a recording the
 // consumer deliberately ended. Cleared by an explicit start: registering a recorder or arming.
 let stoppedByConsumer = false;
@@ -88,6 +89,10 @@ export function registerSessionRecorder(r: SessionRecorder): void {
 export function armSessionRecording(): void {
   armed = true;
   stoppedByConsumer = false;
+  if (!sessionChangeRegistered) {
+    sessionChangeRegistered = true;
+    onSessionChange(onSessionChanged);
+  }
   if (vars.sessionRecording.recorder) {
     recorder = vars.sessionRecording.recorder;
   } else if (!recorder) {
@@ -408,6 +413,7 @@ function beginRun(): RecordingStream {
   const traceId = generateTraceId(sessionId);
   const s: RecordingStream = {
     recordingId: generateUniqueId(TRACE_ID_BYTES),
+    sessionId,
     traceId,
     spanId: generateSpanId(traceId),
   };
@@ -439,11 +445,7 @@ function start(): void {
 
   const settings = vars.sessionRecording;
 
-  if (!vars.isSessionSampled) {
-    debug("Session is not sampled. Session recording will not start.");
-    return;
-  }
-  if (!isSessionSampledIn(sessionId ?? "", settings.samplingRate ?? 100)) {
+  if (!isSessionSampledForRecording()) {
     debug("Session is not sampled for recording. Session recording will not start.");
     return;
   }
@@ -533,6 +535,36 @@ function start(): void {
   markShown(s.recordingId);
   debug("Session recording started", s);
   notifyRecordingState(s.recordingId);
+}
+
+function isSessionSampledForRecording(): boolean {
+  return vars.isSessionSampled && isSessionSampledIn(sessionId ?? "", vars.sessionRecording.samplingRate ?? 100);
+}
+
+/**
+ * A run belongs to one session, so a session that changes while the page stays open closes the run and opens a
+ * new one with a full snapshot, or stops recording when the new session is not sampled for it.
+ */
+function onSessionChanged(): void {
+  if (!armed || stoppedByConsumer) {
+    return;
+  }
+  if (!stopRecorder) {
+    start();
+    return;
+  }
+  if (!isSessionSampledForRecording()) {
+    debug("New session is not sampled for recording. Session recording stops.");
+    teardown();
+    return;
+  }
+  if (hiddenEvents) {
+    // The held events belong to the previous session. Marking them overflowed makes `resume()` open a new run.
+    hiddenEvents = { events: [], bytes: 0, overflowed: true };
+    return;
+  }
+  chunker?.flush();
+  startRunWithSnapshot();
 }
 
 /**
