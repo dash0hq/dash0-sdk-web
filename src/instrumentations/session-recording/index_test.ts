@@ -10,6 +10,7 @@ vi.mock("../../transport", () => ({
 
 const session = vi.hoisted(() => ({
   id: "aabbccdd11223344",
+  endListeners: [] as Array<() => void>,
   listeners: [] as Array<() => void>,
 }));
 
@@ -17,10 +18,12 @@ vi.mock("../../api/session", () => ({
   get sessionId() {
     return session.id;
   },
+  onSessionEnd: (listener: () => void) => session.endListeners.push(listener),
   onSessionChange: (listener: () => void) => session.listeners.push(listener),
 }));
 
 function changeSession(id: string): void {
+  session.endListeners.forEach((listener) => listener());
   session.id = id;
   session.listeners.forEach((listener) => listener());
 }
@@ -40,11 +43,12 @@ describe("session recording lifecycle", () => {
     vi.resetModules();
     vi.useFakeTimers();
     session.id = "aabbccdd11223344";
+    session.endListeners.length = 0;
     session.listeners.length = 0;
     mod = await import("./index");
     vars = (await import("../../vars")).vars;
     sendSessionRecordingChunk = (await import("../../transport")).sendSessionRecordingChunk as any;
-    sendSessionRecordingChunk.mockClear();
+    sendSessionRecordingChunk.mockReset();
     storage = await import("../../utils/local-storage");
     storage.removeItem(mod.SHOWN_RECORDING_STORAGE_KEY);
 
@@ -788,6 +792,27 @@ describe("session recording lifecycle", () => {
         vars.isSessionSampled = false;
         changeSession("1122334455667788");
 
+        expect(stopFn).toHaveBeenCalledTimes(1);
+        expect(mod.isSessionRecording()).toBe(false);
+      });
+
+      it("transmits the open run before the sampling decision of a new session that is not sampled applies", () => {
+        // Registered first, like the listener `init()` adds for `sessionSamplingRate`.
+        session.listeners.push(() => {
+          vars.isSessionSampled = false;
+        });
+        mod.armSessionRecording();
+        mod.registerSessionRecorder(recorder);
+        capturedOptions!.emit({ type: 3, timestamp: 1, data: {} });
+        const sampledWhenSent: boolean[] = [];
+        sendSessionRecordingChunk.mockImplementation(() => sampledWhenSent.push(vars.isSessionSampled));
+
+        changeSession("1122334455667788");
+
+        expect(sampledWhenSent).toEqual([true]);
+        expect(attributeOf(sendSessionRecordingChunk.mock.calls[0]!, "session.id")).toEqual({
+          stringValue: "aabbccdd11223344",
+        });
         expect(stopFn).toHaveBeenCalledTimes(1);
         expect(mod.isSessionRecording()).toBe(false);
       });

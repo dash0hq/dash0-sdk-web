@@ -30,7 +30,17 @@ let activityTracked = false;
 
 type SessionChangeListener = () => void;
 
+const sessionEndListeners: SessionChangeListener[] = [];
 const sessionChangeListeners: SessionChangeListener[] = [];
+
+/**
+ * Subscribes to the end of a session within a page: the listener is called while `sessionId` still holds the ending
+ * session, before any {@link onSessionChange} listener runs. Signals buffered for the ending session must be sent
+ * here, before the new session's sampling decision applies to the transport.
+ */
+export function onSessionEnd(listener: SessionChangeListener): void {
+  sessionEndListeners.push(listener);
+}
 
 /**
  * Subscribes to session changes within a page: the listener is called after `sessionId` changed because the session
@@ -77,6 +87,8 @@ export function terminateSession() {
   } catch (e) {
     info("Failed to terminate session", e);
   }
+  // The input that led to this call has usually just refreshed the session, and the next input must not be throttled.
+  lastCheckTime = -Infinity;
 }
 
 /**
@@ -84,8 +96,10 @@ export function terminateSession() {
  * while it is valid, even when another tab started it, and starts a new one otherwise.
  */
 function refreshSession(): void {
+  const time = now();
+  // Set before storage is touched, so input keeps being throttled when storage fails, e.g. when its quota is exceeded.
+  lastCheckTime = time;
   try {
-    const time = now();
     let session = parseSession(getItem(storageKey(SESSION_STORAGE_KEY)));
     if (session && !isSessionValid(session, time)) {
       session = null;
@@ -102,13 +116,16 @@ function refreshSession(): void {
     }
 
     setItem(storageKey(SESSION_STORAGE_KEY), serializeSession(session));
-    lastCheckTime = time;
 
     const previousSessionId = sessionId;
+    const changed = previousSessionId != null && previousSessionId !== session.id;
+    if (changed) {
+      notify(sessionEndListeners, "Session end listener failed");
+    }
     sessionId = session.id;
-    if (previousSessionId != null && previousSessionId !== session.id) {
+    if (changed) {
       debug("Session changed", { previousSessionId, sessionId });
-      notifySessionChange();
+      notify(sessionChangeListeners, "Session change listener failed");
     }
   } catch (e) {
     warn("Failed to record session information", e);
@@ -141,12 +158,12 @@ function trackActivity(): void {
   }
 }
 
-function notifySessionChange(): void {
-  for (let i = 0; i < sessionChangeListeners.length; i++) {
+function notify(listeners: SessionChangeListener[], failureMessage: string): void {
+  for (let i = 0; i < listeners.length; i++) {
     try {
-      sessionChangeListeners[i]!();
+      listeners[i]!();
     } catch (e) {
-      warn("Session change listener failed", e);
+      warn(failureMessage, e);
     }
   }
 }

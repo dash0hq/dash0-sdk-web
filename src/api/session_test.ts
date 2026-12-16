@@ -203,12 +203,14 @@ describe("session tracking", () => {
       expect(mod.sessionId).not.toBe(first);
     });
 
-    it("starts a new session on the next input after terminateSession", () => {
+    it("starts a new session on the next input after terminateSession, even right after the last check", () => {
       mod.trackSessions();
       const first = mod.sessionId;
 
-      mod.terminateSession();
       vi.advanceTimersByTime(10 * 1000);
+      click();
+      mod.terminateSession();
+      vi.advanceTimersByTime(1000);
       click();
 
       expect(mod.sessionId).not.toBe(first);
@@ -224,6 +226,48 @@ describe("session tracking", () => {
       click();
 
       expect(stored().lastActivityTime).toBe(written);
+    });
+
+    it("tries storage at most once every 5 seconds while writing fails", () => {
+      mod.trackSessions();
+      const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+      const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      vi.advanceTimersByTime(10 * 1000);
+      for (let i = 0; i < 5; i++) {
+        click();
+        vi.advanceTimersByTime(500);
+      }
+
+      expect(setItem).toHaveBeenCalledTimes(1);
+      expect(consoleWarn).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs session end listeners while the ending session is current, before change listeners", () => {
+      const calls: string[] = [];
+      mod.onSessionEnd(() => calls.push(`end ${mod.sessionId}`));
+      mod.onSessionChange(() => calls.push(`change ${mod.sessionId}`));
+      mod.trackSessions();
+      const first = mod.sessionId;
+
+      vi.advanceTimersByTime(31 * MINUTE);
+      click();
+
+      expect(calls).toEqual([`end ${first}`, `change ${mod.sessionId}`]);
+    });
+
+    it("does not run session end listeners when the session continues", () => {
+      const listener = vi.fn();
+      mod.onSessionEnd(listener);
+      mod.trackSessions();
+
+      vi.advanceTimersByTime(10 * MINUTE);
+      click();
+      returnToTab();
+
+      expect(listener).not.toHaveBeenCalled();
     });
 
     it("keeps working when a session change listener throws", () => {

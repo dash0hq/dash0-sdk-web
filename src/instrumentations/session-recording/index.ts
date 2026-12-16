@@ -1,5 +1,5 @@
 import { DEFAULT_MASK_ATTRIBUTES, vars } from "../../vars";
-import { onSessionChange, sessionId } from "../../api/session";
+import { onSessionChange, onSessionEnd, sessionId } from "../../api/session";
 import { debug, doc, generateUniqueId, isSessionSampledIn, TRACE_ID_BYTES, warn, win } from "../../utils";
 import * as localStorage from "../../utils/local-storage";
 import { storageKey } from "../../utils/storage-key";
@@ -91,6 +91,7 @@ export function armSessionRecording(): void {
   stoppedByConsumer = false;
   if (!sessionChangeRegistered) {
     sessionChangeRegistered = true;
+    onSessionEnd(onSessionEnded);
     onSessionChange(onSessionChanged);
   }
   if (vars.sessionRecording.recorder) {
@@ -542,8 +543,17 @@ function isSessionSampledForRecording(): boolean {
 }
 
 /**
+ * Sends what the open run buffered while its session is still the current one. Once the session has changed, the
+ * transport applies the new session's sampling decision and would drop these chunks if the new session is not sampled.
+ */
+function onSessionEnded(): void {
+  chunker?.flush();
+}
+
+/**
  * A run belongs to one session, so a session that changes while the page stays open closes the run and opens a
- * new one with a full snapshot, or stops recording when the new session is not sampled for it.
+ * new one with a full snapshot, or stops recording when the new session is not sampled for it. The run was already
+ * flushed by {@link onSessionEnded}.
  */
 function onSessionChanged(): void {
   if (!armed || stoppedByConsumer) {
@@ -563,7 +573,6 @@ function onSessionChanged(): void {
     hiddenEvents = { events: [], bytes: 0, overflowed: true };
     return;
   }
-  chunker?.flush();
   startRunWithSnapshot();
 }
 
