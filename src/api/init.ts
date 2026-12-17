@@ -16,6 +16,7 @@ import {
   isSafeServiceName,
   PAGE_LOAD_ID_BYTES,
   warn,
+  error,
   debug,
   perf,
   nav,
@@ -41,6 +42,7 @@ import { startRageClickInstrumentation } from "../instrumentations/frustration/r
 import { startResourceTimingInstrumentation } from "../instrumentations/resources";
 import { startProfiling } from "../instrumentations/profiling";
 import { startConsoleInstrumentation } from "../instrumentations/console";
+import { findAuthTokenProblem, withTrimmedAuthToken } from "./auth-token";
 
 declare const process: { env?: BrowserBuildEnv } | undefined;
 
@@ -74,11 +76,19 @@ export function init(opts: InitOptions) {
     opts.serviceName = loc?.hostname ?? "unknown";
   }
 
-  vars.endpoints = opts.endpoint instanceof Array ? opts.endpoint : [opts.endpoint];
-  if (vars.endpoints.length === 0) {
+  const endpoints = (opts.endpoint instanceof Array ? opts.endpoint : [opts.endpoint]).map(withTrimmedAuthToken);
+  if (endpoints.length === 0) {
     warn("No telemetry endpoint configured. Aborting Dash0 Web SDK initialization process.");
     return;
   }
+  const tokenProblems = endpoints.map(findAuthTokenProblem);
+  const refusal = tokenProblems.find((problem) => problem?.refuseToStart);
+  if (refusal) {
+    error(refusal.message);
+    return;
+  }
+  tokenProblems.forEach((problem) => problem && warn(problem.message));
+  vars.endpoints = endpoints;
 
   Object.assign(
     vars,
