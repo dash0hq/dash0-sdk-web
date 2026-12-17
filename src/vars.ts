@@ -33,8 +33,8 @@ export type Endpoint = {
   url: string;
 
   /**
-   * Will be placed into `Authorization: Bearer {auth_token}` header. Has the form
-   * `auth_abc123`.
+   * Will be placed into `Authorization: Bearer {auth_token}` header. Should be a public token, which has the form
+   * `dash0_pk_abc123`. The SDK does not start with a secret token (`dash0_sk_`) and warns about any other token.
    */
   authToken: string;
 

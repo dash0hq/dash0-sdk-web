@@ -24,7 +24,7 @@ yarn add @dash0/sdk-web
      endpoint: {
        // Replace this with the endpoint url identified during preparation
        url: "REPLACE THIS",
-       // Replace this with the auth token you created earlier
+       // Replace this with the public token (starts with "dash0_pk_") you created earlier
        // Ideally, you will inject the value at build time in order to not commit the token to git,
        // even if its effectively public in the HTML you ship to the end user's browser
        authToken: "REPLACE THIS",
@@ -54,7 +54,7 @@ To add the Dash0 Web SDK to the HTML of your website, add the snippet below and 
     endpoint: {
       // Replace this with the endpoint url identified during preparation
       url: "REPLACE THIS",
-      // Replace this with the auth token you created earlier
+      // Replace this with the public token (starts with "dash0_pk_") you created earlier
       // Ideally, you will inject the value at build time in order to not commit the token to git,
       // even if its effectively public in the HTML you ship to the end user's browser
       authToken: "REPLACE THIS",
@@ -180,5 +180,4 @@ If the app's JavaScript is served from another origin, such as a CDN through `as
 `crossOrigin: "anonymous"` in `next.config.js` and allow the page's origin with `Access-Control-Allow-Origin` on
 the CDN. Otherwise those frames are missing from the profiles.
 
-The auth token needs the `ingest:profiles` permission. See [Profiling configuration](./configuration.md#profiling)
-for sampling, chunk length and what each profile contains.
+Every public token can send profiles. See [Profiling configuration](./configuration.md#profiling) for sampling, chunk length and what each profile contains.
