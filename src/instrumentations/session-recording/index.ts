@@ -1,5 +1,5 @@
 import { DEFAULT_MASK_ATTRIBUTES, vars } from "../../vars";
-import { sessionId } from "../../api/session";
+import { onSessionChange, onSessionEnd, sessionId } from "../../api/session";
 import { debug, doc, generateUniqueId, isSessionSampledIn, TRACE_ID_BYTES, warn, win } from "../../utils";
 import * as localStorage from "../../utils/local-storage";
 import { storageKey } from "../../utils/storage-key";
@@ -8,6 +8,7 @@ import { generateTraceId } from "../../utils/trace-id";
 import { generateSpanId } from "../../utils/span-id";
 import { isUrlIgnored } from "../../utils/ignore-rules";
 import { addEventListener, removeEventListener } from "../../utils/listeners";
+import { afterInteraction } from "../../utils/after-interaction";
 import { LAST_CHANCE_PRIORITY_LARGE_PAYLOAD, onLastChance } from "../../utils/on-last-chance";
 import { sendSessionRecordingChunk } from "../../transport";
 import { SessionRecorder, SessionRecordingEvent } from "../../types/session-recording";
@@ -56,6 +57,9 @@ let stream: RecordingStream | undefined;
 let hiddenEvents: HiddenEvents | undefined;
 let lastChanceRegistered = false;
 let visibilityRegistered = false;
+let sessionChangeRegistered = false;
+// Incremented on every session change, so only the latest one opens a run once its interaction is over.
+let sessionChangeGeneration = 0;
 // Set by the public `stopSessionRecording()`, so a visibility change does not resurrect a recording the
 // consumer deliberately ended. Cleared by an explicit start: registering a recorder or arming.
 let stoppedByConsumer = false;
@@ -88,6 +92,11 @@ export function registerSessionRecorder(r: SessionRecorder): void {
 export function armSessionRecording(): void {
   armed = true;
   stoppedByConsumer = false;
+  if (!sessionChangeRegistered) {
+    sessionChangeRegistered = true;
+    onSessionEnd(onSessionEnded);
+    onSessionChange(onSessionChanged);
+  }
   if (vars.sessionRecording.recorder) {
     recorder = vars.sessionRecording.recorder;
   } else if (!recorder) {
@@ -408,6 +417,7 @@ function beginRun(): RecordingStream {
   const traceId = generateTraceId(sessionId);
   const s: RecordingStream = {
     recordingId: generateUniqueId(TRACE_ID_BYTES),
+    sessionId,
     traceId,
     spanId: generateSpanId(traceId),
   };
@@ -439,11 +449,7 @@ function start(): void {
 
   const settings = vars.sessionRecording;
 
-  if (!vars.isSessionSampled) {
-    debug("Session is not sampled. Session recording will not start.");
-    return;
-  }
-  if (!isSessionSampledIn(sessionId ?? "", settings.samplingRate ?? 100)) {
+  if (!isSessionSampledForRecording()) {
     debug("Session is not sampled for recording. Session recording will not start.");
     return;
   }
@@ -533,6 +539,69 @@ function start(): void {
   markShown(s.recordingId);
   debug("Session recording started", s);
   notifyRecordingState(s.recordingId);
+}
+
+function isSessionSampledForRecording(): boolean {
+  return vars.isSessionSampled && isSessionSampledIn(sessionId ?? "", vars.sessionRecording.samplingRate ?? 100);
+}
+
+/**
+ * Sends what the open run buffered while its session is still the current one. Once the session has changed, the
+ * transport applies the new session's sampling decision and would drop these chunks if the new session is not sampled.
+ */
+function onSessionEnded(): void {
+  chunker?.flush();
+}
+
+/**
+ * A run belongs to one session, so a session that changes while the page stays open closes the run and opens a
+ * new one with a full snapshot, or stops recording when the new session is not sampled for it. The run was already
+ * flushed by {@link onSessionEnded}.
+ *
+ * The session usually changes inside the input listener of a returning user's first click or key press. The new run
+ * opens once that interaction is over, because its full snapshot is a long task that would otherwise delay the
+ * page's response to it. What the recorder emits in between is dropped; the snapshot shows the page it led to.
+ */
+function onSessionChanged(): void {
+  if (!armed || stoppedByConsumer) {
+    return;
+  }
+  if (stopRecorder) {
+    if (!isSessionSampledForRecording()) {
+      debug("New session is not sampled for recording. Session recording stops.");
+      teardown();
+      return;
+    }
+    if (hiddenEvents) {
+      // The held events belong to the previous session. Marking them overflowed makes `resume()` open a new run.
+      hiddenEvents = { events: [], bytes: 0, overflowed: true };
+      return;
+    }
+    chunker?.discard();
+    chunker = undefined;
+    stream = undefined;
+  }
+  const generation = ++sessionChangeGeneration;
+  afterInteraction(() => {
+    if (generation === sessionChangeGeneration) {
+      openRunForNewSession();
+    }
+  });
+}
+
+function openRunForNewSession(): void {
+  if (!armed || stoppedByConsumer) {
+    return;
+  }
+  if (!stopRecorder) {
+    start();
+    return;
+  }
+  // The document was hidden in the meantime, or `resume()` already opened a run when it was shown again.
+  if (hiddenEvents || stream) {
+    return;
+  }
+  startRunWithSnapshot();
 }
 
 /**

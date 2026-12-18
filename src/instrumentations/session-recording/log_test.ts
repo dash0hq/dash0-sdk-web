@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { buildSessionRecordingLog } from "./log";
 import { Chunk } from "./chunker";
 
-vi.mock("../../api/session", () => ({ sessionId: "aabbccdd11223344" }));
+vi.mock("../../api/session", () => ({ sessionId: "ffffeeee00001111" }));
 
 describe("session recording log record", () => {
   const stream = {
     recordingId: "0123456789abcdef0123456789abcdef",
+    sessionId: "aabbccdd11223344",
     traceId: "d04200aabbccdd112233440123456789",
     spanId: "0123456789abcdef",
   };
@@ -45,6 +46,13 @@ describe("session recording log record", () => {
         { key: "dash0.session_recording.end_time_unix_nano", value: { intValue: "1700000004500000000" } },
       ])
     );
+  });
+
+  it("stamps the session the stream started in, not the current session", () => {
+    const log = buildSessionRecordingLog(stream, chunk);
+
+    expect(log.attributes).toContainEqual({ key: "session.id", value: { stringValue: "aabbccdd11223344" } });
+    expect(log.attributes).not.toContainEqual({ key: "session.id", value: { stringValue: "ffffeeee00001111" } });
   });
 
   it("keeps the trace and span ids stable across chunks of one stream", () => {

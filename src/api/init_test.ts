@@ -16,7 +16,7 @@ import {
   VCS_REPOSITORY_URL_FULL,
 } from "../semantic-conventions";
 import { init as initFun } from "./init";
-import { localStorage, sessionStorage } from "../utils/globals";
+import { localStorage, sessionStorage, win } from "../utils/globals";
 
 // Mock all the instrumentation modules
 vi.mock("../instrumentations/web-vitals", () => ({
@@ -65,6 +65,7 @@ vi.mock("../utils", async () => {
   return {
     ...actual,
     loc: { hostname: "test-hostname.example.com" },
+    isSessionSampledIn: vi.fn((actual as typeof import("../utils")).isSessionSampledIn),
   };
 });
 
@@ -629,6 +630,44 @@ describe("init", () => {
       const second = await initFresh({ ...baseOptions, serviceName: "shop" });
 
       expect(second).toBe(first);
+    });
+  });
+
+  describe("sessionSamplingRate", () => {
+    beforeEach(() => {
+      localStorage!.clear();
+    });
+
+    afterEach(async () => {
+      const actual = await vi.importActual<typeof import("../utils")>("../utils");
+      vi.mocked((await import("../utils")).isSessionSampledIn).mockImplementation(actual.isSessionSampledIn);
+      vi.mocked((await import("../instrumentations/session-recording")).armSessionRecording).mockReset();
+      localStorage!.clear();
+    });
+
+    it("decides again for a new session before instrumentations that subscribed during init react to it", async () => {
+      const { isSessionSampledIn } = await import("../utils");
+      const { armSessionRecording: arm } = await import("../instrumentations/session-recording");
+      const session = await import("./session");
+      let firstSessionId: string | undefined;
+      vi.mocked(isSessionSampledIn).mockImplementation((id) => {
+        firstSessionId ??= id;
+        return id === firstSessionId;
+      });
+      const sampledWhenNotified: boolean[] = [];
+      vi.mocked(arm).mockImplementation(() =>
+        session.onSessionChange(() => sampledWhenNotified.push(vars.isSessionSampled))
+      );
+
+      init({ ...baseOptions, sessionSamplingRate: 50, enabledInstrumentations: ["@dash0/session-recording"] });
+      expect(vars.isSessionSampled).toBe(true);
+      expect(arm).toHaveBeenCalledTimes(1);
+
+      session.terminateSession();
+      win!.dispatchEvent(new Event("pointerdown"));
+
+      expect(session.sessionId).not.toBe(firstSessionId);
+      expect(sampledWhenNotified).toEqual([false]);
     });
   });
 
