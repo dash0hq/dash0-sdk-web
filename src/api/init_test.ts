@@ -83,7 +83,7 @@ import { startConsoleInstrumentation } from "../instrumentations/console";
 describe("init", () => {
   const baseOptions: InitOptions = {
     serviceName: "test-service",
-    endpoint: { url: "https://test-endpoint.com", authToken: "invalid" },
+    endpoint: { url: "https://test-endpoint.com", authToken: "dash0_pk_AbC1234xyz789" },
   };
   let vars: Vars;
   let init: typeof initFun;
@@ -103,6 +103,124 @@ describe("init", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("auth token kind", () => {
+    it("starts with a public token without logging", () => {
+      const spyOnWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      init(baseOptions);
+
+      expect(vars.endpoints).toEqual([baseOptions.endpoint]);
+      expect(startNavigationInstrumentation).toHaveBeenCalled();
+      expect(spyOnWarn).not.toHaveBeenCalled();
+      spyOnWarn.mockRestore();
+    });
+
+    it("trims whitespace around a public token and sends the trimmed token", () => {
+      init({ ...baseOptions, endpoint: { url: "https://test-endpoint.com", authToken: " dash0_pk_AbC1234xyz789\n" } });
+
+      expect(vars.endpoints).toEqual([{ url: "https://test-endpoint.com", authToken: "dash0_pk_AbC1234xyz789" }]);
+      expect(startNavigationInstrumentation).toHaveBeenCalled();
+    });
+
+    it("refuses to start with a secret token and logs why", () => {
+      const spyOnError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      init({ ...baseOptions, endpoint: { url: "https://test-endpoint.com", authToken: "dash0_sk_AbC1234xyz789" } });
+
+      expect(startNavigationInstrumentation).not.toHaveBeenCalled();
+      expect(instrumentFetch).not.toHaveBeenCalled();
+      expect(vars.endpoints).toEqual([]);
+      expect(spyOnError).toHaveBeenCalledWith(expect.stringContaining("secret token"));
+      spyOnError.mockRestore();
+    });
+
+    it.each([
+      ["a legacy auth token", "auth_abcdefghijklmnopqrstuvwxyz123456"],
+      ["any other string", "my-token"],
+      ["an empty string", ""],
+      ["a public token prefix without a body", "dash0_pk_"],
+      ["a public token with whitespace inside", "dash0_pk_AbC 1234xyz789"],
+      ["a public token with characters outside base62", "dash0_pk_AbC-1234"],
+    ])("starts with %s and warns that 1.0 will refuse it", (_name, authToken) => {
+      const spyOnWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const endpoint = { url: "https://test-endpoint.com", authToken };
+
+      init({ ...baseOptions, endpoint });
+
+      expect(startNavigationInstrumentation).toHaveBeenCalled();
+      expect(vars.endpoints).toEqual([endpoint]);
+      expect(spyOnWarn).toHaveBeenCalledWith(expect.stringContaining("Version 1.0"));
+      spyOnWarn.mockRestore();
+    });
+
+    it("refuses to start when any one of several endpoints has a secret token", () => {
+      const spyOnError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      init({
+        ...baseOptions,
+        endpoint: [
+          { url: "https://a.example.com", authToken: "dash0_pk_AbC1234xyz789" },
+          { url: "https://b.example.com", authToken: "dash0_sk_AbC1234xyz789" },
+        ],
+      });
+
+      expect(startNavigationInstrumentation).not.toHaveBeenCalled();
+      expect(vars.endpoints).toEqual([]);
+      expect(spyOnError).toHaveBeenCalledWith(expect.stringContaining("endpoint #2"));
+      spyOnError.mockRestore();
+    });
+
+    it("warns once for each endpoint without a public token", () => {
+      const spyOnWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      init({
+        ...baseOptions,
+        endpoint: [
+          { url: "https://a.example.com", authToken: "auth_legacy1" },
+          { url: "https://b.example.com", authToken: "dash0_pk_AbC1234xyz789" },
+          { url: "https://c.example.com", authToken: "auth_legacy2" },
+        ],
+      });
+
+      const warnings = spyOnWarn.mock.calls.map((call) => String(call.join(" ")));
+      expect(warnings.filter((w) => w.includes("Version 1.0"))).toHaveLength(2);
+      expect(warnings.some((w) => w.includes("endpoint #1"))).toBe(true);
+      expect(warnings.some((w) => w.includes("endpoint #3"))).toBe(true);
+      expect(startNavigationInstrumentation).toHaveBeenCalled();
+      spyOnWarn.mockRestore();
+    });
+
+    it.each([
+      ["a secret token", "dash0_sk_SuperSecret123"],
+      ["a legacy auth token", "auth_SuperSecret123"],
+    ])("never logs %s", (_name, authToken) => {
+      const spyOnError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spyOnWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      init({
+        ...baseOptions,
+        endpoint: { url: `https://test-endpoint.com/?token=${authToken}`, authToken },
+      });
+
+      const logged = JSON.stringify([spyOnError.mock.calls, spyOnWarn.mock.calls]);
+      expect(logged).toContain("endpoint #1");
+      expect(logged).not.toContain("SuperSecret123");
+      spyOnError.mockRestore();
+      spyOnWarn.mockRestore();
+    });
+
+    it("can start after a refused init once the token is fixed", () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      init({ ...baseOptions, endpoint: { url: "https://test-endpoint.com", authToken: "dash0_sk_AbC1234xyz789" } });
+
+      init(baseOptions);
+
+      expect(startNavigationInstrumentation).toHaveBeenCalledTimes(1);
+      expect(vars.endpoints).toEqual([baseOptions.endpoint]);
+      vi.mocked(console.error).mockRestore();
+    });
   });
 
   describe("nested option merging", () => {

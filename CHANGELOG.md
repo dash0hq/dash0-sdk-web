@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.39.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.38.0...0.39.0) (2026-12-17)
+
+### Features
+
+- **init:** refuse secret dash0*sk* tokens, warn about others (BPE-1009) ([#157](https://github.com/dash0hq/dash0-sdk-web/issues/157)) ([1a68149](https://github.com/dash0hq/dash0-sdk-web/commit/1a6814924df703da2cf8eb612ffac25576d7df96))
+
 ## [0.38.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.37.0...0.38.0) (2026-12-15)
 
 ### Features

@@ -296,7 +296,10 @@ The SDK auto-detects VCS (version control) context from the build environment an
   key: `endpoint.authToken`<br>
   type: `string`<br>
   optional: `false`<br>
-  The auth token used for the endpoint. Will be placed into `Authorization: Bearer {auth_token}` header.
+  The public token used for the endpoint. Will be placed into `Authorization: Bearer {auth_token}` header. Must be a
+  public token, which starts with `dash0_pk_`. `init` removes leading and trailing whitespace first. With a secret
+  token (`dash0_sk_`), `init` logs an error and the SDK does not start. With any other token, such as an older `auth_`
+  token, the SDK starts and logs a warning; version 1.0 will refuse those too.
 - **Endpoint Dataset**<br>
   key: `endpoint.dataset`<br>
   type: `string`<br>
@@ -880,8 +883,7 @@ load. Its body holds a `reason`:
 - `document_policy`: the page was served without `Document-Policy: js-profiling`.
 - `start_failed`: the profiler failed to start for another reason.
 
-The auth token needs the `ingest:profiles` permission. Without it, the request succeeds but Dash0 drops the
-profiles.
+Every public token can send profiles, so profiling needs no extra token setup.
 
 Scripts from another origin only show up in profiles when they are loaded with CORS: add
 `crossorigin="anonymous"` to the `<script>` tag and serve the script with an `Access-Control-Allow-Origin` header.
