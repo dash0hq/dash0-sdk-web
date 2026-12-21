@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.40.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.39.0...0.40.0) (2026-12-21)
+
+### Features
+
+- **session:** an open tab starts a new session after 30 minutes without user activity ([#158](https://github.com/dash0hq/dash0-sdk-web/issues/158)) ([a859741](https://github.com/dash0hq/dash0-sdk-web/commit/a8597414ffbeece79c818cddf3364fd3e147c05f))
+
 ## [0.39.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.38.0...0.39.0) (2026-12-17)
 
 ### Features
