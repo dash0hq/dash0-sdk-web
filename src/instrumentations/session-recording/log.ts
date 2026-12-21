@@ -20,6 +20,10 @@ export type RecordingStream = {
    */
   recordingId: string;
   /**
+   * The session the run started in. A run never spans two sessions: a session change opens a new run.
+   */
+  sessionId: string | null;
+  /**
    * Trace context shared by all chunks of the run. The trace ID embeds the session ID.
    */
   traceId: string;
@@ -29,7 +33,7 @@ export type RecordingStream = {
 export function buildSessionRecordingLog(stream: RecordingStream, chunk: Chunk): LogRecord {
   const attributes: KeyValue[] = [];
   addAttribute(attributes, EVENT_NAME, EVENT_NAMES.SESSION_RECORDING);
-  addCommonAttributes(attributes);
+  addCommonAttributes(attributes, { sessionId: stream.sessionId });
   addAttribute(attributes, SESSION_RECORDING_ID, stream.recordingId);
   addAttribute(attributes, SESSION_RECORDING_SEQ, { intValue: String(chunk.seq) });
   addAttribute(attributes, SESSION_RECORDING_EVENT_COUNT, { intValue: String(chunk.eventCount) });

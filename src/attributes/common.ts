@@ -21,6 +21,10 @@ type Options = {
    * Override url to be used instead of window.location.href
    */
   url?: string | URL;
+  /**
+   * Override session ID to be used instead of the current session, for signals that belong to an earlier one.
+   */
+  sessionId?: string | null;
 };
 
 export function addCommonAttributes(attributes: KeyValue[], options?: Options): void {
@@ -40,8 +44,9 @@ export function addCommonAttributes(attributes: KeyValue[], options?: Options): 
     addUrlAttributes(attributes, win?.location.href ?? NO_VALUE_FALLBACK, PAGE_URL_ATTR_PREFIX);
   }
 
-  if (sessionId) {
-    addAttribute(attributes, SESSION_ID, sessionId);
+  const signalSessionId = options?.sessionId !== undefined ? options.sessionId : sessionId;
+  if (signalSessionId) {
+    addAttribute(attributes, SESSION_ID, signalSessionId);
   }
   if (tabId) {
     addAttribute(attributes, BROWSER_TAB_ID, tabId);

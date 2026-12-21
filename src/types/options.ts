@@ -116,16 +116,18 @@ export type InitOptions = {
   sessionSamplingRate?: number;
 
   /**
-   * The  session inactivity timeout. Session inactivity is the maximum
-   * allowed time to pass between two page loads before the session is considered
-   * to be expired. Also think of cache time-to-idle configuration options.
+   * The session inactivity timeout. Session inactivity is the maximum allowed time to pass without user activity
+   * (a page load, input such as clicks and key presses, or showing a tab) in any tab of the origin before the session
+   * is considered to be expired. A tab that stays open starts a new session when the user returns to it after that.
+   * Defaults to 30 minutes. Also think of cache time-to-idle configuration options.
    */
   sessionInactivityTimeoutMillis?: number;
 
   /**
    * The default session termination timeout. Session termination is the maximum
    * allowed time to pass since session start before the session is considered
-   * to be expired. Also think of cache time-to-live configuration options.
+   * to be expired. It is checked on page loads and on user activity, so an open tab starts a new session on the
+   * first activity after it. Also think of cache time-to-live configuration options.
    */
   sessionTerminationTimeoutMillis?: number;
 
