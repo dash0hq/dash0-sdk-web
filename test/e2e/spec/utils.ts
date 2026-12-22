@@ -8,7 +8,7 @@ const OTLP_SERVER = "http://127.0.0.1:8011";
  * Used as a deterministic "the SDK pipeline is live" signal (see loadPage). Runs in the Node test
  * runner, querying the server directly, so it is independent of any browser-side timing.
  */
-async function receivedPageViewCount(): Promise<number> {
+export async function receivedPageViewCount(): Promise<number> {
   const resp = await fetch(`${OTLP_SERVER}/otlp-requests`);
   if (!resp.ok) return 0;
   const requests: any[] = await resp.json();

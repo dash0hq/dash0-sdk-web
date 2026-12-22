@@ -1,5 +1,10 @@
 # Setup
 
+If a page loads more than one copy of the SDK, the first successful `init` sets the configuration for that window.
+Later copies ignore all `init` options, including attributes, ignored URLs and trace propagation rules.
+They send API calls such as `identify` and `sendEvent` to the first copy, so those calls use its endpoint.
+This applies to both modules and script tags. Older copies without this check can still send duplicate telemetry.
+
 ### Using Modules
 
 1. Add the Dash0 Web SDK to your dependencies

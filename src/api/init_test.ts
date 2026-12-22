@@ -16,6 +16,7 @@ import {
   VCS_REPOSITORY_URL_FULL,
 } from "../semantic-conventions";
 import { init as initFun } from "./init";
+import { page, SDK } from "./page";
 import { localStorage, sessionStorage, win } from "../utils/globals";
 
 // Mock all the instrumentation modules
@@ -90,7 +91,7 @@ describe("init", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    // Reset the hasBeenInitialised flag by re-importing the module
+    delete page?.[SDK];
     vi.resetModules();
     // Reset vars state after module reset
     // since init itself needs vars, this needs to imported again as well.
@@ -103,6 +104,40 @@ describe("init", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("keeps the first copy's settings and sampling decision when a second bundle initializes", async () => {
+    vi.resetModules();
+    const second = await import("../entrypoint/npm-package");
+    init({ ...baseOptions, sessionSamplingRate: 0 });
+    second.init({
+      ...baseOptions,
+      additionalSignalAttributes: { second: true },
+      ignoreUrls: ["/private"],
+      propagators: [{ type: "traceparent", match: ["https://other.example"] }],
+    });
+
+    expect(startNavigationInstrumentation).not.toHaveBeenCalled();
+    expect((await import("../vars")).vars.endpoints).toEqual([]);
+    expect(vars.ignoreUrls).toEqual([]);
+    expect(vars.propagators).toEqual([{ type: "traceparent", match: [] }]);
+    expect(vars.signalAttributes.some(({ key }) => key === "second")).toBe(false);
+
+    second.addSignalAttribute("forwarded", "yes");
+    expect(vars.signalAttributes).toContainEqual({ key: "forwarded", value: { stringValue: "yes" } });
+  });
+
+  it("allows another copy to initialize if instrumentation throws during startup", async () => {
+    vi.mocked(startNavigationInstrumentation).mockImplementationOnce(() => {
+      throw new Error("navigation unavailable");
+    });
+    expect(() => init(baseOptions)).toThrow("navigation unavailable");
+
+    vi.resetModules();
+    const second = await import("../entrypoint/npm-package");
+    second.init(baseOptions);
+    expect(startNavigationInstrumentation).toHaveBeenCalledTimes(2);
+    expect((await import("../vars")).vars.endpoints).toEqual([baseOptions.endpoint]);
   });
 
   describe("auth token kind", () => {
@@ -580,6 +615,7 @@ describe("init", () => {
     });
 
     async function initFresh(options: InitOptions): Promise<string | null> {
+      delete page?.[SDK];
       vi.resetModules();
       const { init: freshInit } = await import("./init");
       freshInit(options);

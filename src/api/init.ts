@@ -1,4 +1,5 @@
 import { vars } from "../vars";
+import { localApi, page, SDK } from "./page";
 import {
   DEPLOYMENT_ENVIRONMENT_NAME,
   DEPLOYMENT_ID,
@@ -20,7 +21,6 @@ import {
   debug,
   perf,
   nav,
-  win,
   NO_VALUE_FALLBACK,
   pick,
   loc,
@@ -46,18 +46,16 @@ import { findAuthTokenProblem, withTrimmedAuthToken } from "./auth-token";
 
 declare const process: { env?: BrowserBuildEnv } | undefined;
 
-let hasBeenInitialised: boolean = false;
-
 // Not part of the default set: these run only when listed in `enabledInstrumentations`.
 const OPT_IN_INSTRUMENTATIONS: InstrumentationName[] = ["@dash0/profiling", "@dash0/resource-timing"];
 
 export function init(opts: InitOptions) {
-  if (hasBeenInitialised) {
+  if (page?.[SDK]) {
     debug("Dash0 SDK is being reinitialized, skipping ...");
     return;
   }
 
-  if (!isClient()) {
+  if (!page) {
     debug("Looks like we are not running in a browser context. Stopping Dash0 Web SDK initialization.");
     return;
   }
@@ -124,6 +122,17 @@ export function init(opts: InitOptions) {
   initializeResourceAttributes(opts);
   initializeSignalAttributes(opts);
   vars.storageNamespace = opts.storageNamespace?.trim() ?? "";
+  // Claim the page before any instrumentation can call application code, even for an unsampled session.
+  page[SDK] = localApi;
+  try {
+    start(opts);
+  } catch (error) {
+    delete page[SDK];
+    throw error;
+  }
+}
+
+function start(opts: InitOptions) {
   initializeTabId();
   trackSessions(opts.sessionInactivityTimeoutMillis, opts.sessionTerminationTimeoutMillis);
 
@@ -139,7 +148,6 @@ export function init(opts: InitOptions) {
 
   if (!vars.isSessionSampled) {
     debug("Session is not sampled. No telemetry will be transmitted for this session.");
-    hasBeenInitialised = true;
     return;
   }
 
@@ -173,8 +181,6 @@ export function init(opts: InitOptions) {
   if (isInstrumentationEnabled("@dash0/console", opts)) {
     startConsoleInstrumentation();
   }
-
-  hasBeenInitialised = true;
 }
 
 function initializeResourceAttributes(opts: InitOptions) {
@@ -219,10 +225,6 @@ function initializeSignalAttributes(opts: InitOptions) {
 
 function isSupported() {
   return typeof fetch === "function" && perf && perf.getEntriesByType;
-}
-
-function isClient() {
-  return win != null;
 }
 
 // Vercel auto-prefixes its system env vars under every framework preset

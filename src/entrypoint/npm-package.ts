@@ -1,17 +1,31 @@
-import { debug, INIT_MESSAGE } from "../utils";
+import { debug as logDebug, INIT_MESSAGE } from "../utils";
 import { init as initApi } from "../api/init";
 import { InitOptions } from "../types/options";
+import { currentApi, localApi } from "../api/page";
 
-export * from "../api/identify";
-export * from "../api/debug";
-export * from "../api/attributes";
-export * from "../api/events";
-export * from "../api/log-level";
-export { terminateSession } from "../api/session";
-export { reportError } from "../api/report-error";
-export { startView } from "../api/start-view";
-export { setParentTraceContext, setTraceIdPrefix } from "../api/parent-trace-context";
-export { startSessionRecording, stopSessionRecording } from "../api/session-recording";
+function forward<K extends keyof typeof localApi>(name: K): (typeof localApi)[K] {
+  return (...args: unknown[]) => {
+    // An older owner may not implement a newer API. Never run it against the inactive copy.
+    const method = currentApi()[name];
+    if (method) Reflect.apply(method, undefined, args);
+  };
+}
+
+export const debug = forward("debug");
+export const identify = forward("identify");
+export const terminateSession = forward("terminateSession");
+export const reportError = forward("reportError");
+export const addSignalAttribute = forward("addSignalAttribute");
+export const removeSignalAttribute = forward("removeSignalAttribute");
+export const setActiveLogLevel = forward("setActiveLogLevel");
+export const sendEvent = forward("sendEvent");
+export const startView = forward("startView");
+export const startSessionRecording = forward("startSessionRecording");
+export const stopSessionRecording = forward("stopSessionRecording");
+export const setParentTraceContext = forward("setParentTraceContext");
+export const setTraceIdPrefix = forward("setTraceIdPrefix");
+
+export type { LogLevel } from "../api/log-level";
 
 // Additional utility types
 export type { AttributeValueType } from "../utils/otel";
@@ -24,6 +38,6 @@ export type { ProfilingSettings } from "../types/profiling";
 export type { ConsoleLogSettings, ConsoleMethod } from "../types/console";
 
 export function init(opts: InitOptions): void {
-  debug(`${INIT_MESSAGE} (via package)`);
+  logDebug(`${INIT_MESSAGE} (via package)`);
   initApi(opts);
 }
