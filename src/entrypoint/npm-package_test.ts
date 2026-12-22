@@ -21,6 +21,17 @@ describe("npm-package entrypoint", () => {
     }
   });
 
+  it("skips a call that an older owner does not implement", () => {
+    Object.assign(page!, { [SDK]: {} });
+    const before = [...vars.signalAttributes];
+    try {
+      npmPackage.addSignalAttribute("newer", "yes");
+      expect(vars.signalAttributes).toEqual(before);
+    } finally {
+      delete page?.[SDK];
+    }
+  });
+
   it("exports startView", () => {
     expect(typeof npmPackage.startView).toBe("function");
   });

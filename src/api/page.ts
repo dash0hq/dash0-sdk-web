@@ -14,6 +14,7 @@ export const SDK = Symbol.for("dash0.sdk-web");
 export const page = win as (Window & { [SDK]?: typeof localApi }) | undefined;
 
 // Only publish local implementations. Publishing the forwarding functions would create a loop.
+// Copies of different versions share this object, so change it only by adding methods.
 export const localApi = {
   debug,
   identify,

@@ -118,13 +118,23 @@ describe("init", () => {
     });
 
     expect(startNavigationInstrumentation).not.toHaveBeenCalled();
-    expect((await import("../vars")).vars.endpoints).toEqual([]);
-    expect(vars.ignoreUrls).toEqual([]);
-    expect(vars.propagators).toEqual([{ type: "traceparent", match: [] }]);
-    expect(vars.signalAttributes.some(({ key }) => key === "second")).toBe(false);
+    const secondVars = (await import("../vars")).vars;
+    expect(secondVars.endpoints).toEqual([]);
+    expect(secondVars.ignoreUrls).toEqual([]);
+    expect(secondVars.propagators).toBeUndefined();
+    expect(secondVars.signalAttributes.some(({ key }) => key === "second")).toBe(false);
 
     second.addSignalAttribute("forwarded", "yes");
     expect(vars.signalAttributes).toContainEqual({ key: "forwarded", value: { stringValue: "yes" } });
+  });
+
+  it("claims the page before instrumentations can call into another copy", async () => {
+    vi.resetModules();
+    const second = await import("../entrypoint/npm-package");
+    vi.mocked(startNavigationInstrumentation).mockImplementationOnce(() => second.init(baseOptions));
+    init(baseOptions);
+
+    expect(startNavigationInstrumentation).toHaveBeenCalledTimes(1);
   });
 
   it("allows another copy to initialize if instrumentation throws during startup", async () => {
