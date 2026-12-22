@@ -23,27 +23,37 @@ function isAnyValue(value: unknown): value is AnyValue {
   return keys.length === 1 && ANY_VALUE_KEYS.includes(keys[0]!);
 }
 
+const MAX_DEPTH = 20;
+// Ancestor tracking alone still walks every path through densely linked objects (DOM nodes, React fibers).
+const MAX_CONTAINERS = 10_000;
+
+type EncodingState = { ancestors: unknown[]; containers: number };
+
 export function toAnyValue(value: AttributeValueType | AnyValue): AnyValue;
 export function toAnyValue(value?: AttributeValueType | AnyValue): AnyValue | undefined;
 export function toAnyValue(value?: AttributeValueType | AnyValue): AnyValue | undefined {
-  if (value == null) {
-    return undefined;
+  return encodeValue(value, { ancestors: [], containers: 0 });
+}
+
+function encodeValue(value: unknown, state: EncodingState): AnyValue | undefined {
+  if (value == null) return undefined;
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "number") return { doubleValue: value };
+  if (typeof value === "boolean") return { boolValue: value };
+  if (typeof value !== "object") return {};
+  if (isAnyValue(value)) return value;
+
+  if (state.ancestors.includes(value)) return { stringValue: "[Circular]" };
+  if (state.ancestors.length >= MAX_DEPTH || state.containers >= MAX_CONTAINERS) {
+    return { stringValue: "[Truncated]" };
   }
 
-  let anyValue: AnyValue = {};
-  if (Array.isArray(value)) {
-    anyValue["arrayValue"] = { values: value.map((e) => toAnyValue(e)) };
-  } else if (typeof value === "string") {
-    anyValue["stringValue"] = value;
-  } else if (typeof value === "number") {
-    anyValue["doubleValue"] = value;
-  } else if (typeof value === "boolean") {
-    anyValue["boolValue"] = value;
-  } else if (isAnyValue(value)) {
-    anyValue = value;
-  } else if (typeof value === "object") {
-    anyValue["kvlistValue"] = { values: Object.entries(value).map(([key, value]) => toKeyValue(key, value)) };
-  }
+  state.containers++;
+  state.ancestors.push(value);
+  const anyValue: AnyValue = Array.isArray(value)
+    ? { arrayValue: { values: value.map((e) => encodeValue(e, state)!) } }
+    : { kvlistValue: { values: Object.entries(value).map(([key, e]) => ({ key, value: encodeValue(e, state)! })) } };
+  state.ancestors.pop();
 
   return anyValue;
 }
