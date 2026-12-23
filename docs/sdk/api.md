@@ -250,7 +250,8 @@ See [Session replay configuration](./configuration.md#session-replay) for privac
 
 The recorder lives in the separate `@dash0/sdk-web/session-recording` bundle. Passing it to `init` through
 `sessionRecording.recorder` is equivalent to calling this function. It is safe to call this before `init`; the
-recorder is kept and recording starts once the SDK is initialized with a sampled session.
+recorder is kept and recording starts once the SDK is initialized with a sampled session. If the page loads more than
+one [copy of the SDK](./setup.md), a call made before any copy initializes is lost when a different copy initializes first.
 
 **Parameters:**
 
