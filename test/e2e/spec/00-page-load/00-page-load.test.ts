@@ -1,5 +1,5 @@
 import { sharedAfterEach, sharedBeforeEach } from "../shared";
-import { retry } from "../utils";
+import { loadPage, receivedPageViewCount, retry } from "../utils";
 import { expectLogMatching, expectNoBrowserErrors } from "../expectations";
 import { browser } from "@wdio/globals";
 import { generateUniqueId } from "../../../../src/utils";
@@ -11,6 +11,23 @@ describe("Page Load", () => {
   afterEach(sharedAfterEach);
 
   describe("page load events", () => {
+    it("reports one page view and sends the npm event through the script SDK", async () => {
+      await loadPage("/e2e/spec/00-page-load/two-copies.html");
+
+      await retry(async () => {
+        await expectLogMatching(
+          expect.objectContaining({
+            attributes: expect.arrayContaining([
+              { key: "event.name", value: { stringValue: "second.copy" } },
+              { key: "source", value: { stringValue: "first" } },
+            ]),
+          })
+        );
+      });
+      expect(await receivedPageViewCount()).toBe(1);
+      expectNoBrowserErrors();
+    });
+
     it("transmits page load logs", async () => {
       const testId = generateUniqueId(16);
       await browser.url(`/e2e/spec/00-page-load/empty.html?testId=${testId}#someFragment`);

@@ -1,36 +1,7 @@
 import { win, debug, warn, INIT_MESSAGE } from "../utils";
 
-import { reportError } from "../api/report-error";
-import { identify } from "../api/identify";
-import { debug as debugApi } from "../api/debug";
 import { init as initApi } from "../api/init";
-import { terminateSession } from "../api/session";
-import { addSignalAttribute, removeSignalAttribute } from "../api/attributes";
-import { sendEvent } from "../api/events";
-import { setActiveLogLevel } from "../api/log-level";
-import { startView } from "../api/start-view";
-import { setParentTraceContext, setTraceIdPrefix } from "../api/parent-trace-context";
-import { startSessionRecording, stopSessionRecording } from "../api/session-recording";
-
-/**
- * All the APIs exposed through the script tag via `dash0('{{api name}}')`
- */
-const scriptApis = {
-  init: initApi,
-  debug: debugApi,
-  identify,
-  terminateSession,
-  reportError,
-  addSignalAttribute,
-  removeSignalAttribute,
-  setActiveLogLevel,
-  sendEvent,
-  startView,
-  startSessionRecording,
-  stopSessionRecording,
-  setParentTraceContext,
-  setTraceIdPrefix,
-} as const;
+import { currentApi } from "../api/page";
 
 type GlobalObject = {
   /**
@@ -69,8 +40,8 @@ function processQueuedApiCalls(apiCalls: Array<any>) {
 
 function processQueuedApiCall(apiCall: IArguments) {
   const apiName = apiCall[0];
-  // @ts-expect-error the APIs are dynamic
-  const apiFn = scriptApis[apiName] as (typeof scriptApis)[apiName];
+  const api = currentApi();
+  const apiFn = apiName === "init" ? initApi : api[apiName as keyof typeof api];
 
   if (!apiFn) {
     warn("Unsupported Dash0 Web SDK api: ", apiCall[0]);
@@ -82,7 +53,7 @@ function processQueuedApiCall(apiCall: IArguments) {
     args.push(apiCall[i]);
   }
 
-  apiFn.apply(null, args);
+  Reflect.apply(apiFn, undefined, args);
 }
 
 function addApiCallAfterInitializationSupport() {

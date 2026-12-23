@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Two SDK copies</title>
+    <script>
+      window.dash0 = function () {
+        dash0._q.push(arguments);
+      };
+      dash0._q = [];
+      const endpoint = { url: `${location.origin}?cors=true`, authToken: "dash0_pk_test" };
+      dash0("init", { serviceName: "first", endpoint, additionalSignalAttributes: { source: "first" } });
+    </script>
+    <script src="/dist/dash0.iife.js"></script>
+    <script type="module">
+      import { init, sendEvent } from "/dist/dash0.js";
+
+      init({ serviceName: "second", endpoint });
+      sendEvent("second.copy");
+    </script>
+  </head>
+  <body></body>
+</html>

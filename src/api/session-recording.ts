@@ -14,7 +14,8 @@ import {
  *
  * Recording only starts once `init()` has run with a sampled session. It is safe to call this before `init()`;
  * the recorder is kept and recording starts as soon as the SDK is initialized. The recording is transmitted
- * as `browser.session_recording` log records that share one trace ID, which embeds the session ID.
+ * as `browser.session_recording` log records that share one trace ID, which embeds the session ID. If the page loads
+ * more than one copy of the SDK, a call made before any copy initializes is lost when a different copy initializes first.
  *
  * Only the visible document is transmitted. A tab opened in the background starts recording when it is first
  * shown. A tab that is hidden flushes what it buffered and holds back whatever changes while it is hidden. When
