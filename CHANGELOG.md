@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.40.1](https://github.com/dash0hq/dash0-sdk-web/compare/0.40.0...0.40.1) (2026-12-23)
+
+### Bug Fixes
+
+- **init:** run the SDK once per window across bundles ([#159](https://github.com/dash0hq/dash0-sdk-web/issues/159)) ([b0fabd9](https://github.com/dash0hq/dash0-sdk-web/commit/b0fabd99a02abebda829aff8bd2ff1ccd2ed2d08))
+
 ## [0.40.0](https://github.com/dash0hq/dash0-sdk-web/compare/0.39.0...0.40.0) (2026-12-21)
 
 ### Features
