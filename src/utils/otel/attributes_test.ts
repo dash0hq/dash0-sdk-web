@@ -197,3 +197,76 @@ describe("toAnyValue", () => {
     });
   });
 });
+
+describe("toAnyValue with cyclic, deep or densely linked input", () => {
+  // The public types only allow flat records, but untyped callers can pass anything.
+  const encode = (value: unknown) => toAnyValue(value as AnyValue);
+
+  it("replaces a cyclic object reference with a placeholder", () => {
+    const parent: Record<string, unknown> = { name: "parent" };
+    parent["child"] = { parent };
+
+    expect(encode(parent)).toEqual({
+      kvlistValue: {
+        values: [
+          { key: "name", value: { stringValue: "parent" } },
+          {
+            key: "child",
+            value: { kvlistValue: { values: [{ key: "parent", value: { stringValue: "[Circular]" } }] } },
+          },
+        ],
+      },
+    });
+  });
+
+  it("replaces a cyclic array reference with a placeholder", () => {
+    const list: unknown[] = [1];
+    list.push(list);
+
+    expect(encode(list)).toEqual({ arrayValue: { values: [{ doubleValue: 1 }, { stringValue: "[Circular]" }] } });
+  });
+
+  it("keeps repeated references that are not cyclic", () => {
+    const shared = { id: 1 };
+    const encodedShared = { kvlistValue: { values: [{ key: "id", value: { doubleValue: 1 } }] } };
+
+    expect(encode([shared, shared])).toEqual({ arrayValue: { values: [encodedShared, encodedShared] } });
+  });
+
+  it("truncates input nested beyond the depth limit", () => {
+    let nested: unknown = "leaf";
+    for (let i = 0; i < 20; i++) nested = [nested];
+
+    expect(JSON.stringify(encode(nested))).toContain("leaf");
+    expect(JSON.stringify(encode([nested]))).not.toContain("leaf");
+    expect(JSON.stringify(encode([nested]))).toContain("[Truncated]");
+  });
+
+  it("does not overflow the stack for very deep input", () => {
+    let deep: unknown = "leaf";
+    for (let i = 0; i < 50_000; i++) deep = [deep];
+
+    expect(JSON.stringify(encode(deep))).toContain("[Truncated]");
+  });
+
+  it("bounds the work for densely linked objects", () => {
+    const nodes: Record<string, unknown>[] = Array.from({ length: 12 }, () => ({}));
+    nodes.forEach((node) => nodes.forEach((other, i) => (node[`n${i}`] = other)));
+
+    const json = JSON.stringify(encode(nodes[0]));
+    expect(json).toContain("[Truncated]");
+    expect(json.length).toBeLessThan(10_000_000);
+  });
+
+  it("adds a cyclic attribute without throwing", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic["self"] = cyclic;
+    const attributes: KeyValue[] = [];
+
+    addAttribute(attributes, "context", cyclic as AnyValue);
+
+    expect(attributes).toEqual([
+      { key: "context", value: { kvlistValue: { values: [{ key: "self", value: { stringValue: "[Circular]" } }] } } },
+    ]);
+  });
+});
